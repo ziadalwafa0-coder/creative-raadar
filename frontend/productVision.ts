@@ -2,6 +2,8 @@ import type {ImageComparison} from './imageMatch';
 let worker:Worker|undefined;
 /** Aborting stops inference/download, not merely the UI; no late image can affect a new product. */
 export function compareProductImages(image:Blob,candidates:{id:string;image:Blob}[],signal:AbortSignal,progress:(text:string)=>void):Promise<ImageComparison[]>{return runVision({image,candidates},signal,progress);}
+/** Suggests likely product types for a photo. The user always confirms: these are guesses, not identification. */
+export function suggestNames(image:Blob,labels:string[],signal:AbortSignal,progress:(text:string)=>void):Promise<{label:string;score:number}[]>{return runVision({image,labels},signal,progress);}
 function runVision(payload:Record<string,unknown>,signal:AbortSignal,progress:(text:string)=>void):Promise<any[]>{
  signal.throwIfAborted();
  if(!worker)worker=new Worker(new URL('./productVision.worker.ts',import.meta.url),{type:'module'});

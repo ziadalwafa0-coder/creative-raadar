@@ -3,7 +3,7 @@ import type {Insight} from './mine.ts';
 import type {Angle} from './angles.ts';
 export interface Report {project:string;product:any;generatedAt:string;job:any;insights:Insight[];angles:Angle[];briefs:Brief[];media:any[];experiments:any[]}
 const names:Record<string,string>={pain:'المشاكل المتكررة',benefit:'المزايا التي ذكرها المشترون',desire:'ما يريده المشترون',motivation:'أسباب الشراء',objection:'الاعتراضات',situation:'مواقف الاستخدام',hook:'عناوين وافتتاحيات',format:'صيغ الفيديو',demo:'طرق العرض',camera:'زوايا التصوير',gap:'فرص لم تُستغل'};
-const basis={source:'من نص المراجعات',tag:'من ملاحظاتك بعد المشاهدة',inference:'استنتاج تسويقي'};
+const basis={source:'مذكور في المراجعات',tag:'من ملاحظاتك بعد المشاهدة',inference:'استنتاج تسويقي'};
 const line=(v:unknown)=>String(v??'').replace(/\s+/g,' ').trim();
 
 export function toMarkdown(r:Report):string {

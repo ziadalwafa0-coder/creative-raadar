@@ -19,7 +19,7 @@ function script(kind:'ugc'|'demo'|'problem',a:Angle,name:string):{title:string;d
  const cta='لو ده اللي بتدور عليه، اطلبه من اللينك وابعتلنا أي سؤال قبل ما تدفع.';
  if(kind==='ugc')return {title:`UGC: ${label(a)}`,duration:'25-30 ثانية',note:'المؤدي يجرّب منتجك فعلًا ويقول رأيه. الجمل بين [ ] تُستبدل بما حدث في التصوير، ولا تُقدَّم كرأي عميل على أمازون.',scenes:[
   {time:'0-3',shot:'سيلفي قريب، إضاءة شباك',visual:'المؤدي ماسك المنتج لسه في الكرتونة',voice:a.hook,text:a.hook},
-  {time:'3-8',shot:'سيلفي متوسط',visual:'المؤدي يشرح الموقف في مكانه الطبيعي',voice:`بصراحة ${a.problem.replace(/^(?:خايف|حد)/,m=>m==='خايف'?'كنت خايف':m)}. فقلت أجرب قدامكم.`,text:label(a)},
+  {time:'3-8',shot:'سيلفي متوسط',visual:'المؤدي يشرح الموقف في مكانه الطبيعي',voice:`كنت بقول لنفسي: «${a.doubt}». فقلت أجرب قدامكم.`,text:label(a)},
   {time:'8-18',shot:'لقطة من فوق ثم قريبة',visual:a.visual,voice:'بصوا كده.. ده من غير قطع. [صف اللي حصل بالظبط]',text:'تجربة حقيقية من غير قطع'},
   {time:'18-24',shot:'سيلفي',visual:'المؤدي يعرض النتيجة',voice:'اللي عجبني [ميزة شفتها بنفسك]، واللي لازم تعرفه قبل ما تشتري [ملاحظة صادقة].',text:'رأيي بعد التجربة'},
   {time:'24-30',shot:'المنتج في مكانه',visual:`${name} ومعاه السعر والتوصيل`,voice:cta,text:'السعر الحقيقي + التوصيل'}]};
@@ -32,7 +32,7 @@ function script(kind:'ugc'|'demo'|'problem',a:Angle,name:string):{title:string;d
  return {title:`مشكلة وحل: ${label(a)}`,duration:'20-25 ثانية',note:'المشكلة تتصوّر بشكل واقعي من غير مبالغة.',scenes:[
   {time:'0-3',shot:'متوسطة، كاميرا في الإيد',visual:`الموقف نفسه: ${a.problem}`,voice:a.hooks[1]||a.hook,text:a.hooks[1]||a.hook},
   {time:'3-7',shot:'قريبة',visual:'المحاولة بالطريقة المعتادة وما يضايق فيها',voice:'كل مرة نفس الحكاية، وبنقول المرة الجاية هتبقى أحسن.',text:'نفس المشكلة كل مرة'},
-  {time:'7-10',shot:'دخول المنتج في الكادر',visual:`${name} يتحط مكان الحل القديم`,voice:`فجربنا ${name}.`,text:name},
+  {time:'7-10',shot:'دخول المنتج في الكادر',visual:`وضع ${name} مكان الحل القديم`,voice:`فجربنا ${name}.`,text:name},
   {time:'10-19',shot:'لقطة واحدة متصلة',visual:a.visual,voice:'شوفوا الفرق بنفسكم. [اذكر النتيجة اللي ظهرت]',text:a.message},
   {time:'19-25',shot:'النتيجة ثم المنتج',visual:'المكان بعد الاستخدام',voice:cta,text:'اطلب من اللينك'}]};
 }
