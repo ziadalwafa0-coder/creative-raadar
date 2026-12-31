@@ -1,13 +1,9 @@
-import {chromium} from 'playwright-extra';
-import stealth from 'puppeteer-extra-plugin-stealth';
-import type {Browser,Page} from 'playwright';
+import {chromium,type Browser,type Page} from 'playwright';
 import {markets,SourceError,type Marketplace,type ProductHit,type VideoSource} from '../types.ts';
 import {amazonSelectors as selectors} from '../selectors.amazon.ts';
 import {parseCustomerVideoBlocks} from '../parser.ts';
 import {parseRatingsCount,signalSleep,isAmazonErrorPage} from '../utils.ts';
 
-chromium.use(stealth());
-const userAgent='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.4 Safari/537.36';
 class Gate {
  private active=0;private waiting:Array<()=>void>=[];
  private limit=Math.max(1,Math.min(2,Number(process.env.BROWSER_CONCURRENCY)||2));
@@ -28,20 +24,11 @@ export class PublicPageSource implements VideoSource {
  constructor(private logger:{warn:(value:unknown,message?:string)=>void}){}
  private async launch(){return this.browser??=chromium.launch({headless:true,args:['--disable-dev-shm-usage']}).catch(e=>{this.browser=undefined;throw e;});}
  async close(){if(this.browser)await(await this.browser).close();this.browser=undefined;}
- private proxies(market:Marketplace){
-  const country=markets[market].country.toUpperCase();
-  const raw=process.env[`PROXY_URL_${country}`]||(country==='US'?process.env.PROXY_URL:'')||'';
-  if(!raw&&process.env.REQUIRE_PROXY==='true')throw new SourceError('CONFIG',`لم يُضبط بروكسي بلد ${country} لهذا المتجر`);
-  return raw.split(',').map(v=>v.trim()).filter(Boolean);
- }
  private async visit<T>(url:string,market:Marketplace,read:(page:Page)=>Promise<T>,signal?:AbortSignal):Promise<T>{
   const release=await gate.enter(signal);
   try{
-   const proxies=this.proxies(market);
-   for(let attempt=0;attempt<3;attempt++){
     signal?.throwIfAborted();const wait=Math.max(0,this.nextRequest-Date.now());this.nextRequest=Date.now()+wait+1500+Math.random()*1500;await signalSleep(wait,signal);
-    const proxy=proxies.length?new URL(proxies[attempt%proxies.length]):undefined;
-    const context=await(await this.launch()).newContext({userAgent,locale:markets[market].locale,viewport:{width:1365,height:900},...(proxy?{proxy:{server:`${proxy.protocol}//${proxy.host}`,username:decodeURIComponent(proxy.username),password:decodeURIComponent(proxy.password)}}:{})});
+    const context=await(await this.launch()).newContext({locale:markets[market].locale,viewport:{width:1365,height:900}});
     const abort=()=>{void context.close().catch(()=>{});};signal?.addEventListener('abort',abort,{once:true});
     try{
      const page=await context.newPage();let loginRedirect=false;
@@ -70,12 +57,9 @@ export class PublicPageSource implements VideoSource {
      signal?.throwIfAborted();
      const typed=error instanceof SourceError?error:new SourceError('NETWORK','فشل الاتصال بمصدر أمازون');
      this.logger.warn({code:typed.code,snapshot:typed.code==='PARSE_EMPTY'&&typed.snapshot?Buffer.from(typed.snapshot).subarray(0,51200).toString('utf8'):undefined},'public source failed');
-     // No login, cookie reuse, CAPTCHA solving, or silent retries without a configured proxy pool.
-     if((typed.code==='BLOCKED'||typed.code==='CAPTCHA')&&attempt<2&&proxies.length>1){await signalSleep(1500*2**attempt,signal);continue;}
+     // One plain attempt: no proxy, no disguised browser, no retry after a refusal.
      throw typed;
     }finally{signal?.removeEventListener('abort',abort);await context.close();}
-   }
-   throw new SourceError('NETWORK','تعذر الاتصال');
   }finally{release();}
  }
  async search(query:string,market:Marketplace,signal?:AbortSignal):Promise<ProductHit[]>{

@@ -13,7 +13,7 @@ export interface VideoSource {
  getCustomerVideos(asin:string,marketplace:Marketplace,signal?:AbortSignal):Promise<ReviewVideo[]>;
  close?():Promise<void>;
 }
-export type ErrorCode='LOGIN_WALL'|'CAPTCHA'|'NOT_FOUND'|'BLOCKED'|'PARSE_EMPTY'|'CONFIG'|'PROVIDER_ERROR'|'NETWORK';
+export type ErrorCode='LOGIN_WALL'|'CAPTCHA'|'NOT_FOUND'|'BLOCKED'|'PARSE_EMPTY'|'CONFIG'|'PROVIDER_ERROR'|'NETWORK'|'RATE_LIMITED';
 export class SourceError extends Error {
  constructor(public code:ErrorCode,message:string,public snapshot?:string){super(message);}
 }

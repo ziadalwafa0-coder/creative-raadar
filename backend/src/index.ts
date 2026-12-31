@@ -14,14 +14,19 @@ import {PublicPageSource} from './sources/public.ts';
 import {ApiProviderSource} from './sources/provider.ts';
 import {AutoSource} from './sources/auto.ts';
 import {searchVideos,type DebugResult} from './pipeline.ts';
-import {createAuth,validCode} from './auth.ts';
+import {createAuth,userForCode} from './auth.ts';
+import {openDb,dbOptionsFromEnv,type Db} from './db/index.ts';
+import {Store} from './jobs/store.ts';
+import {Worker} from './jobs/worker.ts';
+import {adapterFromEnv,type SourceAdapter} from './sources/adapter.ts';
+import {studioRoutes,tokenHash} from './api/studio.ts';
 import {openMedia,rewriteManifest} from './media.ts';
 import {safeMediaUrl} from './utils.ts';
 
-export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;logging?:boolean;auth?:ReturnType<typeof createAuth>}={}){
+export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;logging?:boolean;auth?:ReturnType<typeof createAuth>;studio?:{db:Db;adapter:SourceAdapter;workerActive:boolean}}={}){
  const app=Fastify({bodyLimit:65536,trustProxy:process.env.TRUST_PROXY==='true'?(_address:string,hop:number)=>hop<1:false,logger:options.logging===false?false:{redact:['req.headers.authorization','req.headers.cookie','req.headers.x-admin-key'],serializers:{req:req=>({method:req.method,path:String(req.url).split('?')[0]})}}});
  const origins=(process.env.FRONTEND_ORIGINS||'https://creative-raadar.vercel.app,http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim());
- await app.register(cors,{origin:origins,allowedHeaders:['Content-Type','Authorization','Range','X-Admin-Key'],exposedHeaders:['Content-Range','Accept-Ranges','Content-Length'],methods:['GET','POST','OPTIONS']});
+ await app.register(cors,{origin:origins,allowedHeaders:['Content-Type','Authorization','Range','X-Admin-Key'],exposedHeaders:['Content-Range','Accept-Ranges','Content-Length'],methods:['GET','POST','PUT','PATCH','OPTIONS']});
  await app.register(rateLimit,{global:false});
  const auth=options.auth||createAuth();const cache=options.cache||new Cache(app.log);const publicSource=new PublicPageSource(app.log);const provider=new ApiProviderSource();
  const diagnostics=new Map<string,DebugResult>();
@@ -31,18 +36,21 @@ export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;lo
   reply.header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff');
   const path=req.url.split('?')[0];if(req.method==='OPTIONS'||path==='/health'||path==='/api/health'||path==='/api/auth/login'||path.startsWith('/api/debug/'))return;
   if(path==='/api/media'){
-   const q=req.query as any;if(auth.verify(String(q.ticket||''),'media',String(q.u||'')))return;
+   const q=req.query as any;// Saving a file needs its own ticket, issued only for media the user owns or licensed.
+   if(auth.verify(String(q.ticket||''),q.download==='1'?'download':'media',String(q.u||'')))return;
+   if(q.download==='1')return reply.code(403).send({error:'التنزيل متاح للأصول المملوكة أو المرخصة فقط؛ افتح المصدر الأصلي'});
   }
   if(!auth.verify(bearer(req),'session'))return reply.code(401).send({error:'سجل الدخول أولًا'});
  });
- const health=async()=>({ok:true,mode:'public-customer-reviews',source:process.env.SOURCE||'public',cache:process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_KEY?'supabase':'memory',persistentMedia:false});
+ const health=async()=>({ok:true,mode:'public-customer-reviews',source:process.env.SOURCE||'public',cache:process.env.SUPABASE_URL&&process.env.SUPABASE_SERVICE_KEY?'supabase':'memory',persistentMedia:false,studio:options.studio?{database:options.studio.db.kind,durable:options.studio.db.durable,worker:options.studio.workerActive}:null});
  app.get('/health',health);app.get('/api/health',health);
  app.post('/api/auth/login',{config:{rateLimit:{max:5,timeWindow:'1 minute'}}},async(req,reply)=>{
-  if(!validCode((req.body as any)?.code))return reply.code(401).send({error:'كود الدخول غير صحيح'});
-  return {token:auth.issue('session','authorized'),authenticated:true};
+  const user=userForCode((req.body as any)?.code);
+  if(!user)return reply.code(401).send({error:'كود الدخول غير صحيح'});
+  return {token:auth.issue('session',user),authenticated:true};
  });
  app.get('/api/auth/session',async()=>({authenticated:true}));
- app.post('/api/auth/logout',async(req)=>{auth.revoke(bearer(req));return {authenticated:false};});
+ app.post('/api/auth/logout',async(req)=>{auth.revoke(bearer(req));await options.studio?.db.query(`insert into revoked_sessions values($1,now()+interval '12 hours') on conflict do nothing`,[tokenHash(bearer(req))]);return {authenticated:false};});
  app.get('/api/debug/:asin',async(req,reply)=>{
   const expected=process.env.ADMIN_KEY;const actual=String(req.headers['x-admin-key']||'');
   if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(actual)||!crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(actual)))return reply.code(403).send({error:'غير مسموح'});
@@ -91,18 +99,26 @@ export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;lo
     const text=Buffer.concat(parts).toString('utf8');if(!text.startsWith('#EXTM3U'))throw Error('invalid manifest');
     return reply.type('application/vnd.apple.mpegurl').send(rewriteManifest(text,url,value=>'/api/media?'+new URLSearchParams({u:value,ticket:auth.issue('media',value,15*60000)}).toString()));
    }
-   if(!/^(video\/|audio\/|application\/octet-stream)/i.test(type)){await remote.body?.cancel();return reply.code(422).send({error:'المصدر لم يرجع ملف فيديو'});}
+   if(!(q.download==='1'?/^(video|audio|image)\/|^application\/octet-stream/i:/^(video\/|audio\/|application\/octet-stream)/i).test(type)){await remote.body?.cancel();return reply.code(422).send({error:'المصدر لم يرجع ملف فيديو'});}
    reply.code(remote.status).type(type);
    for(const name of ['content-range','accept-ranges','content-length']){const value=remote.headers.get(name);if(value)reply.header(name,value);}
-   if(q.download==='1')reply.header('Content-Disposition','attachment; filename="creative-radaar.mp4"');
+   if(q.download==='1')reply.header('Content-Disposition','attachment; filename="creative-radaar.'+(/^image/i.test(type)?'jpg':'mp4')+'"');
    reply.hijack();for(const [key,value]of Object.entries(reply.getHeaders()))if(value!==undefined)reply.raw.setHeader(key,typeof value==='number'?String(value):value);reply.raw.statusCode=remote.status;await pipeline(Readable.fromWeb(remote.body as any),reply.raw,{signal:controller.signal});
   }catch{if(!reply.raw.headersSent)return reply.code(502).send({error:'تعذر تشغيل الفيديو من المصدر'});reply.raw.destroy();}
   finally{clearTimeout(timer);reply.raw.off('close',abort);await close?.();}
  });
+ const studio=options.studio;
+ if(studio)await app.register(scope=>studioRoutes(scope,{store:new Store(studio.db),auth,adapter:studio.adapter,workerActive:studio.workerActive}),{prefix:'/api/studio'});
  app.addHook('onClose',async()=>{await publicSource.close();});
  return app;
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){
- const app=await buildApp();await app.listen({host:'0.0.0.0',port:Number(process.env.PORT)||4320});
- const close=async()=>{await app.close();process.exit(0);};process.once('SIGTERM',close);process.once('SIGINT',close);
+ const db=await openDb(dbOptionsFromEnv());const adapter=adapterFromEnv();
+ // WORKER=off lets a second service run `npm run worker` against the same DATABASE_URL.
+ const worker=process.env.WORKER==='off'?undefined:new Worker({db,adapter,concurrency:Number(process.env.WORKER_CONCURRENCY)||2,log:(level,event,data)=>app.log[level](data,event)});
+ const app=await buildApp({studio:{db,adapter,workerActive:Boolean(worker)||db.kind==='postgres'}});
+ if(!process.env.SESSION_SECRET)app.log.warn('SESSION_SECRET is not set: sign-ins will not survive a restart');
+ if(!db.durable)app.log.warn('The studio database is on a disk that may not survive a redeploy: set DATABASE_URL or CREATIVE_RADAAR_DB_DIR');
+ await app.listen({host:'0.0.0.0',port:Number(process.env.PORT)||4320});worker?.start();
+ let closing=false;const close=async()=>{if(closing)return;closing=true;await worker?.stop();await app.close();await db.close();process.exit(0);};process.once('SIGTERM',close);process.once('SIGINT',close);
 }
