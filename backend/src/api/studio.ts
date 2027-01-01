@@ -133,6 +133,12 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   if(!row)throw new ApiError(409,'لا يمكن تأكيد منتج مرفوض');
   return publicJob(await store.resume(user(req),job.id));
  });
+ /** The same vouching for every product of the same kind at once. Ones with a stated difference still need their own tap. */
+ app.post('/jobs/:id/confirm-same-kind',async req=>{
+  const job=await store.job(user(req),param(req));const rows=await db.query(`update discovered_products set user_confirmed=true where job_id=$1 and match_class='unverified' and not user_confirmed and inspect_status='pending' returning id`,[job.id]);
+  if(!rows.length)throw new ApiError(409,'لا توجد منتجات تنتظر تأكيدك');
+  return publicJob(await store.resume(user(req),job.id));
+ });
  app.patch('/media/:id',async req=>{
   const b=(req.body||{}) as any;const tags=b.tags===undefined?null:JSON.stringify(Object.fromEntries(['format','camera','demo','hook','note'].map(k=>[k,str(b.tags?.[k],200,'الملاحظة')]).filter(([,v])=>v)));
   const [row]=await db.query('update media_references set selected=coalesce($3,selected),tags=coalesce($4::jsonb,tags) where id=$1 and user_id=$2 returning id,selected,tags',[param(req),user(req),typeof b.selected==='boolean'?b.selected:null,tags]);

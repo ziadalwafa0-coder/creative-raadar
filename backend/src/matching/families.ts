@@ -1,7 +1,7 @@
 /** Product families decide "is this the same kind of thing". First match wins, so specific families come first. */
 const list=[
- ['sports_mouthguard','واقي أسنان رياضي',/^(?!.*(?:night|grind|bruxism|clench)).*\b(?:sports?|boxing|rugby|hockey|football|mma)\b.*mouth\s?-?guard/i],
- ['night_guard','واقي أسنان ليلي',/\b(?:night|mouth|dental|bite)\s?-?guards?\b|mouthguard|bruxism|teeth grinding|zahnschiene|aufbissschiene|knirsch|goutti[eè]re dentaire|bite dentale|digrignamento|bruxismo|f[eé]rula (?:dental|de descarga)|protector dental|prot[eè]ge[ -]dents|歯ぎしり|マウスピース/i],
+ ['sports_mouthguard','واقي أسنان رياضي',/^(?!.*(?:night|grind|bruxism|clench)).*\b(?:sports?|boxing|rugby|hockey|football|mma)\b.*mouth\s?-?guard|^(?!.*(?:صرير|طحن|ليل|النوم|نوم)).*(?:واقي|واقى|حامي).*(?:ملاكم|رياض|رجبي|هوكي|كرة|كره)/i],
+ ['night_guard','واقي أسنان ليلي',/\b(?:night|mouth|dental|bite)\s?-?guards?\b|mouthguard|bruxism|teeth grinding|zahnschiene|aufbissschiene|knirsch|goutti[eè]re dentaire|bite dentale|digrignamento|bruxismo|f[eé]rula (?:dental|de descarga)|protector dental|prot[eè]ge[ -]dents|歯ぎしり|マウスピース|paradenti|\bb[iy]te\b.*(?:nottur|brux|dent)|(?:واقي|واقى|حامي|حارس|جبيرة)\s+(?:ل?ل?ل?[اأ]?ل?)?(?:[اأ]سنان|فم|ليلي)|(?:صرير|طحن|جز)\s+(?:على\s+)?(?:ال)?[اأ]سنان/i],
  ['transfer_pump','طلمبة نقل سوائل',/\b(?:transfer|siphon|syphon|fuel|liquid)\b.*\bpump\b|\bpump\b.*\b(?:siphon|syphon|transfer)\b|umfüllpumpe|handpumpe|pompe.*(?:transfert|siphon)|pompa.*(?:travaso|sifone)|bomba.*(?:trasvase|trasiego|sif[oó]n)|(?:灯油|給油|電動).*ポンプ/i],
  ['shoe_rack','جزامة',/\bshoe[s]?\b.*\b(?:rack|organizer|storage|cabinet|shelf)\b|\b(?:rack|organizer|storage) for shoes\b|schuhregal|schuhschrank|range-chaussures|étagère à chaussures|scarpiera|portascarpe|zapatero|para zapatos|シューズラック|靴箱/i],
  ['clothes_rack','ستاند ملابس',/\b(?:clothes|clothing|garment|coat)\b.*\b(?:racks?|rails?|stand)\b/i],
@@ -31,7 +31,7 @@ export type FamilyId=typeof list[number][0];
 export interface Family {id:FamilyId;ar:string}
 export function familyOf(text:string):Family|undefined{const hit=list.find(([,,re])=>re.test(text));return hit&&{id:hit[0],ar:hit[1]};}
 /** Replacement parts mention the product but are not the product. */
-export const isAccessory=(title:string)=>/\b(?:replacement (?:tips?|heads?|parts?|cover|pads?|blades?|nozzles?)|refill|spare parts?|compatible with|cover only|heads? only|carrying case|tips? for|heads? for|case for)\b/i.test(title);
+export const isAccessory=(title:string)=>/\b(?:replacement (?:tips?|heads?|parts?|cover|pads?|blades?|nozzles?)|refill|spare parts?|compatible with|cover only|heads? only|carrying case|tips? for|heads? for|case for|(?:cleaner|cleaning tablets?) for|(?:guard|retainer|denture)s? (?:case|box|container|cleaner|cleaning tablets?))\b|^\s*(?:علبة|حافظة|أقراص|اقراص)\s/i.test(title);
 
 type Lang='de'|'fr'|'it'|'es'|'ja';
 const langOf:Record<string,Lang>={'amazon.de':'de','amazon.fr':'fr','amazon.it':'it','amazon.es':'es','amazon.co.jp':'ja'};

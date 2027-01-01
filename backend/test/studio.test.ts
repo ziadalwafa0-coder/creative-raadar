@@ -11,6 +11,7 @@ import {Worker,mediaKey,type WorkerOptions} from '../src/jobs/worker.ts';
 import {DirectAmazonAdapter,GatewayAdapter,parseImport} from '../src/sources/adapter.ts';
 import {interpretInput} from '../src/product/profile.ts';
 import {classifyProduct} from '../src/matching/match.ts';
+import {familyOf,isAccessory} from '../src/matching/families.ts';
 import {compareSignatures,imageSignature,visionFailed} from '../src/matching/vision.ts';
 import {mineReviews} from '../src/insights/mine.ts';
 import {buildAngles} from '../src/insights/angles.ts';
@@ -129,6 +130,28 @@ test('dedupe treats resolutions of one clip as one, and a repeated create return
  const s=await setup('Water Flosser');const key=randomUUID();const make=()=>store.createJob(s.user,s.project.id,{mode:'discovery',source:'fixture',videos:1,images:0,idempotencyKey:key});
  assert.equal((await make()).id,(await make()).id);await store.cancel(s.user,key);
  const other=await setup('Water Flosser');await assert.rejects(store.createJob(other.user,other.project.id,{mode:'discovery',source:'fixture',videos:1,images:0,idempotencyKey:key}),ApiError);
+});
+test('one confirmation opens every product of the same kind, and never one with a stated difference',async()=>{
+ const s=await setup('9 Tier Shoe Rack with Cover');const other=await setup('Water Flosser');
+ const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer'),product(2,'9 Tier Shoe Rack for Entryway'),product(3,'6 Tier Shoe Rack with Cover')],Object.fromEntries([1,2,3].map(n=>[asinOf(n),pagesOf(asinOf(n),1,2)])));
+ const job=await start(s,4);const auth=createAuth();const app=await buildApp({logging:false,auth,studio:{db,adapter:a}});
+ const post=(user:string)=>app.inject({method:'POST',url:`/api/studio/jobs/${job.id}/confirm-same-kind`,headers:{authorization:`Bearer ${auth.issue('session',user)}`}});
+ try{await run(quick(a),async()=>{
+  assert.equal((await until(s.user,job.id,done)).reason_code,'NEEDS_CONFIRMATION');
+  assert.equal((await post(other.user)).statusCode,404);assert.equal((await post(s.user)).statusCode,200);await until(s.user,job.id,done);
+  assert.deepEqual([...new Set((await media(job.id)).map((m:any)=>m.asin))].sort(),[asinOf(1),asinOf(2)]);assert.equal((await post(s.user)).statusCode,409);
+ });}finally{await app.close();}
+});
+test('a resumed search looks again at titles the rules used to turn away',async()=>{
+ for(const t of ['واقي الأسنان الليلي لصرير الأسنان','Paradenti Notturno Modellabile','حامي فم للنوم'])assert.equal(familyOf(t)?.id,'night_guard',t);
+ assert.equal(familyOf('واقي أسنان للملاكمة')?.id,'sports_mouthguard');assert.equal(familyOf('واقي شاشة'),undefined);
+ for(const t of ['Night Guard Case Box','Cleaning Tablets for Night Guard','علبة واقي أسنان'])assert(isAccessory(t),t);assert(!isAccessory('Mouth Guard with Case, 4 Pack'));
+ const s=await setup('Night Guard for Teeth Grinding');const a=new FixtureAdapter([product(1,'واقي الأسنان الليلي'),product(2,'Shoe Rack')],{[asinOf(1)]:pagesOf(asinOf(1),1,2),[asinOf(2)]:pagesOf(asinOf(2),1,2)});const job=await start(s,2);
+ await store.pause(s.user,job.id);
+ await db.query(`update jobs set checkpoint=$2 where id=$1`,[job.id,JSON.stringify({searchDone:true})]);
+ for(const [n,title]of [[1,'واقي الأسنان الليلي'],[2,'Shoe Rack']] as const)await db.query(`insert into discovered_products(id,job_id,user_id,project_id,marketplace,asin,title,url,ratings_count,position,match_class,match_score,match_reasons) values($1,$2,$3,$4,'amazon.com',$5,$6,'https://www.amazon.com/x',0,$7,'rejected',0,'[]')`,[randomUUID(),job.id,s.user,s.project.id,asinOf(n),title,n]);
+ await store.resume(s.user,job.id);await run(quick(a),async()=>{assert.equal((await until(s.user,job.id,done)).status,'completed');});
+ assert.deepEqual([...new Set((await media(job.id)).map((m:any)=>m.asin))],[asinOf(1)]);
 });
 test('unverified products wait for the user, and confirming one continues the same job',async()=>{
  const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer')],{[asinOf(1)]:pagesOf(asinOf(1),1,2)});const job=await start(s,2);
