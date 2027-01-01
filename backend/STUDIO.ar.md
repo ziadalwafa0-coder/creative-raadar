@@ -107,7 +107,7 @@ CREATIVE_RADAAR_DB_DIR=./.studio-db SESSION_SECRET=ضع-قيمة-طويلة npm 
 `render.yaml` ينشئ خدمة واحدة على Render فيها الموقع والـAPI والـWorker، وقاعدة Postgres، بالخطط المجانية ومن غير المساس بأي خدمة أخرى. جُرّبت أوامره نفسها هنا على نسخة نظيفة مع PostgreSQL، واستهلك السيرفر نحو 210 ميجابايت. لم يُجرَّب على Render نفسه بعد.
 
 1. افتح `https://render.com/deploy?repo=https://github.com/ziadalwafa0-coder/creative-raadar/tree/claude/project-thread-vxtbxf`.
-2. اكتب في `ADMIN_CODE` كود دخول من اختيارك (12 رمزًا على الأقل) ثم Apply.
+2. اضغط Apply. Render ينشئ كود الدخول `ADMIN_CODE` بنفسه؛ انسخه بعد النشر من صفحة Environment الخاصة بالخدمة والصقه في خانة الدخول. لا ترسله في أي محادثة.
 3. ادخل بالكود، ومن «حسابك» شغّل الجمع التلقائي إن وافقت على شرطه.
 
 الخدمة المجانية تنام بعد 15 دقيقة بلا زيارات وتكمل المهام المحفوظة عند فتحها، والقاعدة المجانية تنتهي بعد 30 يومًا ([المصدر](https://render.com/docs/free)). هذا للتجربة وليس لعملاء حقيقيين.

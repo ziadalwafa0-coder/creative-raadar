@@ -33,9 +33,9 @@ services:
           property: connectionString
       - key: SESSION_SECRET
         generateValue: true
-      # The owner chooses the sign-in code when creating the service (12 characters or more).
+      # Render makes the owner's sign-in code. They copy it from the service's Environment page; it never passes through a chat.
       - key: ADMIN_CODE
-        sync: false
+        generateValue: true
 databases:
   - name: creative-radaar-trial-db
     plan: free
