@@ -13,7 +13,7 @@ export function createAuth() {
  const revoked=new Map<string,number>();
  const sign=(value:string)=>crypto.createHmac('sha256',secret).update(value).digest('base64url');
  const issue=(kind:string,value:string,ttl=12*3600000)=>{
-  const body=Buffer.from(JSON.stringify({kind,value,expires:Date.now()+ttl,nonce:crypto.randomBytes(8).toString('hex')})).toString('base64url');return body+'.'+sign(body);
+  const body=Buffer.from(JSON.stringify({kind,value,issued:Date.now(),expires:Date.now()+ttl,nonce:crypto.randomBytes(8).toString('hex')})).toString('base64url');return body+'.'+sign(body);
  };
  const verify=(token:string,kind:string,value?:string)=>{
   try{for(const [key,expires]of revoked)if(expires<Date.now())revoked.delete(key);if(revoked.has(token))return false;
@@ -23,5 +23,6 @@ export function createAuth() {
   }catch{return false;}
  };
  const read=(token:string,kind:string):string|undefined=>verify(token,kind)?JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString('utf8')).value:undefined;
- return {issue,verify,read,revoke:(token:string)=>{revoked.set(token,Date.now()+12*3600000);}};
+ const issuedAt=(token:string):number=>{try{return Number(JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString('utf8')).issued)||0;}catch{return 0;}};
+ return {issue,verify,read,issuedAt,revoke:(token:string)=>{revoked.set(token,Date.now()+12*3600000);}};
 }

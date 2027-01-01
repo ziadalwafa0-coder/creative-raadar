@@ -1,5 +1,4 @@
-/** Idempotent statements, run in order at start-up. Additive only: never drop or rewrite user data here. */
-export const schema=[
+const baseline=[
 `create table if not exists users(id text primary key, created_at timestamptz not null default now())`,
 `create table if not exists revoked_sessions(token_hash text primary key, expires_at timestamptz not null)`,
 `create table if not exists projects(
@@ -74,4 +73,36 @@ export const schema=[
 `alter table media_references add column if not exists content_type text`,
 // Supabase exposes the public schema through its REST API; without policies, RLS closes these tables to everyone but the backend.
 ...['users','revoked_sessions','projects','product_images','product_profiles','jobs','job_events','discovered_products','media_references','reviews','review_insights','angles','creative_briefs','experiments','source_state','source_attempts'].map(table=>`alter table ${table} enable row level security`),
+];
+
+const jobRows=['discovered_products','media_references','reviews','review_insights','angles','creative_briefs'];
+const accounts=[
+`alter table users add column if not exists name text not null default ''`,
+`alter table users add column if not exists role text not null default 'member' check(role in ('member','admin'))`,
+`alter table users add column if not exists status text not null default 'active' check(status in ('active','disabled'))`,
+`alter table users add column if not exists limits jsonb not null default '{}'`,
+`alter table users add column if not exists legacy_code boolean not null default true`,
+`alter table users add column if not exists sessions_after timestamptz`,
+`create table access_codes(code_hash text primary key, user_id text not null references users(id), created_at timestamptz not null default now(), last_used_at timestamptz, revoked_at timestamptz)`,
+`create index access_codes_user on access_codes(user_id)`,
+`create table usage_daily(user_id text not null references users(id), day date not null, searches int not null default 0, source_requests int not null default 0, primary key(user_id, day))`,
+`create table workers(id text primary key, started_at timestamptz not null default now(), seen_at timestamptz not null default now(), running int not null default 0, capacity int not null)`,
+`create table audit_log(id bigserial primary key, at timestamptz not null default now(), actor text not null, action text not null, target text not null, details jsonb not null default '{}')`,
+...['access_codes','usage_daily','workers','audit_log'].map(table=>`alter table ${table} enable row level security`),
+];
+/** The database itself refuses a row whose owner differs from the owner of its project or job, whatever the code above it does. */
+const ownership=[
+`alter table projects add constraint projects_owner unique(id, user_id)`,
+`alter table jobs add constraint jobs_owner unique(id, project_id, user_id)`,
+...['product_images','product_profiles','jobs','experiments'].map(t=>`alter table ${t} add constraint ${t}_owner_fk foreign key(project_id, user_id) references projects(id, user_id)`),
+...jobRows.map(t=>`alter table ${t} add constraint ${t}_owner_fk foreign key(job_id, project_id, user_id) references jobs(id, project_id, user_id)`),
+`create index product_images_project on product_images(project_id)`,
+`create index product_images_user on product_images(user_id)`,
+`create index creative_briefs_job on creative_briefs(job_id)`,
+`create index experiments_project on experiments(project_id)`,
+`create index revoked_sessions_expiry on revoked_sessions(expires_at)`,
+];
+/** Each entry runs once per database, in order, and is recorded in schema_migrations. Never edit a released entry: add a new one. */
+export const migrations:{id:number;name:string;statements:string[]}[]=[
+ {id:1,name:'baseline',statements:baseline},{id:2,name:'accounts',statements:accounts},{id:3,name:'ownership',statements:ownership},
 ];

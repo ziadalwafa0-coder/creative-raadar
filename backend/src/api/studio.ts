@@ -12,6 +12,8 @@ import {resultsHtml,toCsv,toMarkdown,type Report} from '../insights/export.ts';
 import {markets,SourceError,type Marketplace} from '../types.ts';
 import {safeMediaUrl} from '../utils.ts';
 import type {createAuth} from '../auth.ts';
+import {usage,workersAlive} from '../accounts.ts';
+import {adminRoutes} from './admin.ts';
 
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const bad=(message:string)=>new ApiError(400,message);
@@ -20,17 +22,14 @@ const str=(v:unknown,max:number,label:string,min=0)=>{const s=typeof v==='string
 const byMatch=(t='')=>`case ${t}match_class when 'exact' then 0 when 'close' then 1 when 'unverified' then 2 when 'related' then 3 else 4 end,${t}match_score desc`;
 export const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
-export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth:ReturnType<typeof createAuth>;adapter:SourceAdapter;workerActive:boolean}){
+export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth:ReturnType<typeof createAuth>;adapter:SourceAdapter}){
  const {store,auth,adapter}=options;const db=store.db;
  app.addContentTypeParser(/^image\/(png|jpeg|webp)$/,{parseAs:'buffer',bodyLimit:6*1024*1024},(_req,body,done)=>done(null,body));
- app.decorateRequest('user','');
  app.addHook('preHandler',async req=>{
-  const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');const user=auth.read(token,'session');
-  // Sessions issued before per-code identities all said "authorized": they cannot be told apart, so they must sign in again.
-  if(!user||user==='authorized')throw new ApiError(401,'سجل الدخول من جديد','UNAUTHENTICATED');
-  const [revoked]=await db.query('select 1 from revoked_sessions where token_hash=$1',[tokenHash(token)]);if(revoked)throw new ApiError(401,'انتهت الجلسة','UNAUTHENTICATED');
-  (req as any).user=user;await store.ensureUser(user);
+  // The shared hook has checked the session. Ones issued before per-code identities all said "authorized": they cannot be told apart.
+  if(!(req as any).user)throw new ApiError(401,'سجل الدخول من جديد','UNAUTHENTICATED');
  });
+ app.addHook('preHandler',app.rateLimit({max:600,timeWindow:'1 minute'}));
  app.setErrorHandler((error:any,req,reply)=>{
   if(error instanceof ApiError)return reply.code(error.status).send({error:error.message,code:error.code});
   if(error.statusCode&&error.statusCode<500)return reply.code(error.statusCode).send({error:error.statusCode===413?'الملف أكبر من المسموح':error.statusCode===429?'طلبات كثيرة؛ انتظر دقيقة':'طلب غير صالح',code:'BAD_REQUEST'});
@@ -40,11 +39,14 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  const publicJob=(j:Job)=>{const {lease_token,input,user_id,...rest}=j as any;return {...rest,lease_owner:undefined,markets:input?.markets?.length?input.markets:[j.marketplace],match_level:input?.matchLevel||'near',skip_seen:input?.skipSeen===true,cancelling:Boolean(j.cancel_requested&&!j.finished_at)};};
 
  app.get('/status',async()=>({
-  database:db.kind,durable:db.durable,worker:options.workerActive,source:{id:adapter.id,label:adapter.label,markets:Object.fromEntries(Object.keys(markets).map(m=>[m,adapter.status(m as Marketplace)]))}}));
+  database:db.kind,durable:db.durable,worker:await workersAlive(db)>0,source:{id:adapter.id,label:adapter.label,markets:Object.fromEntries(Object.keys(markets).map(m=>[m,adapter.status(m as Marketplace)]))}}));
  app.get('/dashboard',async req=>{
   const jobs=await db.query(`select j.*,p.name as project_name from jobs j join projects p on p.id=j.project_id where j.user_id=$1 order by (j.finished_at is null) desc,j.updated_at desc limit 20`,[user(req)]);
   return {projects:await store.projects(user(req)),jobs:jobs.map(publicJob)};
  });
+ app.get('/account',async req=>{const [u]=await db.query('select name,role from users where id=$1',[user(req)]);return {id:user(req),...u,...await usage(db,user(req))};});
+ await app.register(scope=>adminRoutes(scope,{db}),{prefix:'/admin'});
+ app.delete('/projects/:id',async req=>{await store.deleteProject(user(req),param(req));return {ok:true};});
  app.post('/projects',async req=>store.createProject(user(req),str((req.body as any)?.name,120,'اسم المشروع',2)));
  app.patch('/projects/:id',async req=>{const b=(req.body||{}) as any;await store.updateProject(user(req),param(req),{name:b.name===undefined?undefined:str(b.name,120,'اسم المشروع',2),archived:typeof b.archived==='boolean'?b.archived:undefined});return {ok:true};});
  app.get('/projects/:id',async req=>{
@@ -53,7 +55,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   const history=await db.query('select generation,profile,input,image_id,created_at from product_profiles where project_id=$1 and user_id=$2 order by generation desc',[pid,user(req)]);
   return {project,profile:await store.currentProfile(user(req),pid)||null,jobs:jobs.map(publicJob),history};
  });
- app.post('/projects/:id/image',async req=>{
+ app.post('/projects/:id/image',{config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async req=>{
   if(!Buffer.isBuffer(req.body))throw bad('ارفع صورة PNG أو JPG أو WebP');
   let signature;try{signature=await imageSignature(req.body);}catch{throw bad('الملف ليس صورة صالحة');}
   return {imageId:await store.saveImage(user(req),param(req),String(req.headers['content-type']),req.body,signature)};
@@ -77,7 +79,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  });
  app.post('/projects/:id/jobs',{config:{rateLimit:{max:20,timeWindow:'1 minute'}}},async(req,reply)=>{
   const b=(req.body||{}) as any;if(!['exact','discovery'].includes(b.mode))throw bad('وضع البحث غير معروف');
-  const count=(v:unknown,label:string)=>{const n=Number(v??0);if(!Number.isInteger(n)||n<0||n>50)throw bad(`${label}: من 1 إلى 50`);return n;};
+  const count=(v:unknown,label:string)=>{const n=Number(v??0);if(!Number.isInteger(n)||n<0||n>100)throw bad(`${label}: من 1 إلى 100`);return n;};
   const videos=count(b.videos,'عدد الفيديوهات'),images=count(b.images,'عدد الصور');if(!videos&&!images)throw bad('اختر عدد فيديوهات أو صور');
   const list=b.markets===undefined?undefined:Array.isArray(b.markets)&&b.markets.length&&b.markets.length<=9&&b.markets.every((m:unknown)=>typeof m==='string'&&Object.hasOwn(markets,m))?[...new Set(b.markets)]:null;if(list===null)throw bad('اختر متجرًا واحدًا على الأقل من القائمة');
   if(b.matchLevel!==undefined&&!Object.hasOwn(collected,b.matchLevel))throw bad('درجة التطابق غير معروفة');
@@ -95,7 +97,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  });
  /** Reads a product page the user saved in their own browser. Nothing is stored and nothing is fetched here. */
  app.addContentTypeParser('text/html',{parseAs:'string',bodyLimit:8*1024*1024},(_req,body,done)=>done(null,body));
- app.post('/read-page',{bodyLimit:8*1024*1024,config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async req=>{
+ app.post('/read-page',{bodyLimit:8*1024*1024,config:{rateLimit:{max:60,timeWindow:'1 minute'}}},async req=>{
   if(typeof req.body!=='string')throw bad('ارفع ملف HTML');
   try{const p=readSavedPage(req.body);return {asin:p.asin,market:p.market,title:p.title,excluded:p.excluded,items:p.reviews.map(r=>({asin:p.asin,...(r.asin!==p.asin?{asin:r.asin}:{}),productTitle:p.title,reviewId:r.id,title:r.title,body:r.body,rating:r.rating,date:r.date,sourceUrl:r.sourceUrl,videos:r.videos,images:r.images})).filter(r=>r.videos.length||r.images.length||r.body)};}
   catch(error){if(error instanceof SourceError)throw new ApiError(422,error.message,error.code);throw error;}

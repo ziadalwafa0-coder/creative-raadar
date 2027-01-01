@@ -21,10 +21,10 @@ export function ImportPanel({client,projectId,onDone,open=false}:{client:Client;
  const load=async(f?:File)=>{setError('');if(!f)return;try{const raw=await f.text();const rows=f.name.endsWith('.json')?JSON.parse(raw):readCsv(raw).map(r=>({...r,videos:links(r.videos),images:links(r.images)}));if(!Array.isArray(rows)||!rows.length)throw Error();setFile({name:f.name,items:rows});}catch{setFile(null);setError('الملف غير مقروء. استخدم CSV أو JSON بالأعمدة الموضحة.');}};
  /** Pages the user saved from Amazon in their own browser: the server reads them, nobody has to open Amazon for them. */
  const loadPages=async(list:FileList|null)=>{setError('');if(!list?.length)return;setBusy(true);
-  try{const pages:any[]=[];for(const f of [...list].slice(0,20)){if(f.size>8*1024*1024)throw Error(`${f.name}: الملف أكبر من 8 ميجابايت`);try{pages.push(await client.readPage(f));}catch(e){throw Error(`${f.name}: ${(e as Error).message}`);}}
-   if(new Set(pages.map(p=>p.market)).size>1)throw Error('ارفع صفحات متجر واحد في كل مرة');const items=pages.flatMap(p=>p.items);if(!items.length)throw Error('الصفحات لا تحتوي مراجعات عملاء مثبتة');
+  try{const pages:any[]=[];if(list.length>40)throw Error('ارفع 40 صفحة بحد أقصى في المرة');for(const f of [...list]){if(f.size>8*1024*1024)throw Error(`${f.name}: الملف أكبر من 8 ميجابايت`);try{pages.push(await client.readPage(f));}catch(e){throw Error(`${f.name}: ${(e as Error).message}`);}}
+   if(new Set(pages.map(p=>p.market)).size>1)throw Error('ارفع صفحات متجر واحد في كل مرة');const seen=new Set<string>();const all=pages.flatMap(p=>p.items);const items=all.filter(i=>!i.reviewId||!seen.has(i.reviewId)&&Boolean(seen.add(i.reviewId)));if(!items.length)throw Error('الصفحات لا تحتوي مراجعات عملاء مثبتة');
    const left=pages.reduce((n,p)=>n+p.excluded.seller+p.excluded.otherProduct+p.excluded.unclassified+p.excluded.unsafe,0);const videos=items.filter(i=>i.videos.length).length;
-   setFile({name:`${pages.length} صفحة، ${videos} فيديو عميل${left?`، واستبعدنا ${left} فيديو غير مثبت`:''}`,items,market:pages[0].market});}
+   setFile({name:`${pages.length} صفحة، ${videos} فيديو عميل${left?`، واستبعدنا ${left} فيديو غير مثبت`:''}${all.length>items.length?`، و${all.length-items.length} مكرر`:''}`,items,market:pages[0].market});}
   catch(e){setFile(null);setError((e as Error).message);}finally{setBusy(false);}};
  const submit=async()=>{
   setError('');const items=(file?file.items:readPasted(text)).map((i:any)=>({...i,asin:i.asin||asin.trim().toUpperCase()||undefined,rights:i.rights||rights,rightsNote:i.rightsNote||note||undefined}));

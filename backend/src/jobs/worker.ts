@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {count} from '../accounts.ts';
 import type {Db,Queryable} from '../db/index.ts';
 import {activeStatuses,LeaseLost,type Job,type JobStatus} from './store.ts';
 import {ImportAdapter,productUrl,refusalCodes,type SourceAdapter,type SourceProduct,type SourceReview} from '../sources/adapter.ts';
@@ -15,7 +16,7 @@ import {markets as allMarkets,SourceError,type Marketplace} from '../types.ts';
 
 const active=`('${activeStatuses.join("','")}')`;
 export interface WorkerOptions {
- db:Db;adapter:SourceAdapter;concurrency?:number;pollMs?:number;leaseMs?:number;timeoutMs?:number;maxAttempts?:number;retryMs?:number;
+ db:Db;adapter:SourceAdapter;concurrency?:number;/** Jobs of one account that may run at once across all workers, so nobody waits behind a single busy customer. */perUser?:number;pollMs?:number;leaseMs?:number;timeoutMs?:number;maxAttempts?:number;retryMs?:number;
  maxProducts?:number;maxSearchPages?:number;maxReviewPages?:number;maxSourceRequests?:number;cooldownMs?:number;
  probe?:(url:string,kind:'video'|'image',signal:AbortSignal)=>Promise<ProbeResult>;loadImage?:(url:string,signal:AbortSignal)=>Promise<Uint8Array>;
  /** Optional photo model, loaded on first use. Without it, ranking uses the listing text and the photo signature. */
@@ -36,7 +37,7 @@ export class Worker {
  private o:Required<Omit<WorkerOptions,'embedder'>>&Pick<WorkerOptions,'embedder'>;
  constructor(options:WorkerOptions){
   this.o={concurrency:2,pollMs:1000,leaseMs:30000,timeoutMs:15*60000,maxAttempts:3,retryMs:15000,maxProducts:40,maxSearchPages:3,maxReviewPages:5,maxSourceRequests:60,cooldownMs:30*60000,
-   probe:probeMedia,loadImage:fetchImage,log:()=>{},...options};
+   probe:probeMedia,loadImage:fetchImage,log:()=>{},...options,perUser:options.perUser||Math.max(1,(options.concurrency||2)-1)};
  }
  start(){if(!this.stopped)return;this.stopped=false;this.schedule(0);}
  private schedule(ms:number){if(!this.stopped)this.timer=setTimeout(()=>{this.ticking=this.tick().catch(error=>this.o.log('error','poll failed',{error:String(error)})).finally(()=>this.schedule(this.o.pollMs));},ms);}
@@ -45,8 +46,19 @@ export class Worker {
   this.stopped=true;clearTimeout(this.timer);await this.ticking;
   for(const run of this.running.values())run.controller.abort('shutdown');
   await Promise.all([...this.running.values()].map(r=>r.done));
+  await this.o.db.query('delete from workers where id=$1',[this.id]).catch(()=>{});
+ }
+ private reported=0;private cleaned=0;
+ /** Says this worker is alive, and now and then clears what has no further use: ended sessions and uploads never attached to a product. */
+ private async report(){
+  if(Date.now()-this.reported<10000)return;
+  await this.o.db.query(`insert into workers(id,running,capacity) values($1,$2,$3) on conflict(id) do update set seen_at=now(),running=excluded.running`,[this.id,this.running.size,this.o.concurrency]);this.reported=Date.now();
+  if(Date.now()-this.cleaned<3600000)return;this.cleaned=Date.now();
+  await this.o.db.query('delete from revoked_sessions where expires_at<now()');await this.o.db.query(`delete from workers where seen_at<now()-interval '1 day'`);
+  await this.o.db.query(`delete from product_images i where i.created_at<now()-interval '1 day' and not exists(select 1 from product_profiles p where p.image_id=i.id)`);
  }
  private async tick(){
+  await this.report();
   while(!this.stopped&&this.running.size<this.o.concurrency){
    const job=await this.claim();if(!job)return;
    const controller=new AbortController();
@@ -56,11 +68,16 @@ export class Worker {
  }
  async claim():Promise<Job|undefined>{
   const token=randomUUID();
-  const [job]=await this.o.db.query(`update jobs set lease_token=$1,lease_owner=$2,lease_expires_at=now()+make_interval(secs=>$3),
+  return this.o.db.tx(async q=>{
+  // One claim at a time: the per-account count below must include what another worker took a moment ago.
+  await q.query('select pg_advisory_xact_lock(727002)');
+  const [job]=await q.query(`update jobs set lease_token=$1,lease_owner=$2,lease_expires_at=now()+make_interval(secs=>$3),
    crashes=crashes+case when lease_expires_at is null then 0 else 1 end,started_at=coalesce(started_at,now()),updated_at=now()
-   where id=(select id from jobs where status in ${active} and run_after<=now() and (lease_expires_at is null or lease_expires_at<now()) order by run_after,created_at limit 1 for update skip locked) returning *`,
-   [token,this.id,this.o.leaseMs/1000]);
-  return job;
+   where id=(select j.id from jobs j left join (select user_id,count(*) as n from jobs where lease_expires_at>now() group by 1) busy on busy.user_id=j.user_id
+    where j.status in ${active} and j.run_after<=now() and (j.lease_expires_at is null or j.lease_expires_at<now()) and coalesce(busy.n,0)<$4
+    order by coalesce(busy.n,0),j.run_after,j.created_at limit 1 for update of j skip locked) returning *`,
+   [token,this.id,this.o.leaseMs/1000,this.o.perUser]);
+  return job as Job|undefined;});
  }
 
  private async run(job:Job,controller:AbortController){
@@ -97,7 +114,7 @@ export class Worker {
   const request=async<T>(operation:string,market:Marketplace,target:string,call:()=>Promise<T>,size:(value:T)=>[number,string?]=()=>[1]):Promise<T>=>{
    if(adapter.id==='import')return call();
    signal.throwIfAborted();
-   const [row]=await guarded(q=>q.query('update jobs set source_requests=source_requests+1 where id=$1 returning source_requests',[job.id]));
+   const [row]=await guarded(async q=>{await count(q,job.user_id,0,1);return q.query('update jobs set source_requests=source_requests+1 where id=$1 returning source_requests',[job.id]);});
    if(row.source_requests>o.maxSourceRequests)throw new SourceError('RATE_LIMITED',`وصلت المهمة لحد ${o.maxSourceRequests} طلب للمصدر، وهو سقف لحماية التكلفة`);
    const began=Date.now();const note=(outcome:string,items=0)=>guarded(q=>q.query('insert into source_attempts(job_id,marketplace,operation,target,outcome,items,ms) values($1,$2,$3,$4,$5,$6,$7)',[job.id,market,operation,target.slice(0,200),outcome,items,Date.now()-began]));
    let result:T;

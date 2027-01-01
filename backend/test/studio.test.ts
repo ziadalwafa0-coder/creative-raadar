@@ -190,7 +190,7 @@ test('import validates rows and rights, and spreadsheet export cannot carry form
 });
 
 test('HTTP: import to briefs works end to end, users cannot see each other, and stale or old sessions are refused',async()=>{
- const auth=createAuth();const app=await buildApp({auth,logging:false,studio:{db,adapter:new DirectAmazonAdapter(),workerActive:true}});
+ const auth=createAuth();const app=await buildApp({auth,logging:false,studio:{db,adapter:new DirectAmazonAdapter()}});
  const [ua,ub]=[await newUser(),await newUser()];const token=auth.issue('session',ua),other=auth.issue('session',ub);
  const call=async(method:any,url:string,payload?:any,t=token,headers:any={})=>{const r=await app.inject({method,url:'/api/studio'+url,payload,headers:{authorization:`Bearer ${t}`,...headers}});return {code:r.statusCode,body:r.headers['content-type']?.includes('json')?r.json():r.body,raw:r};};
  try{
@@ -202,7 +202,7 @@ test('HTTP: import to briefs works end to end, users cannot see each other, and 
   assert.equal((await call('PUT',`/projects/${project.id}/product`,{name:'شيء غريب',marketplace:'amazon.com'})).code,422);assert.equal((await call('PUT',`/projects/${project.id}/product`,{name:'مكواة محمولة',reference:'https://www.amazon.com/9-Tier-Shoe-Rack/dp/B0B6ZSSWRL',marketplace:'amazon.com'})).code,409);
   assert.equal((await call('PUT',`/projects/${project.id}/product`,{...product,imageId:image.body.imageId})).code,200);
   assert.equal((await call('POST',`/projects/${project.id}/briefs`,{})).code,409,'no briefs without evidence');
-  assert.equal((await call('POST',`/projects/${project.id}/jobs`,{mode:'exact',videos:51})).code,400);
+  assert.equal((await call('POST',`/projects/${project.id}/jobs`,{mode:'exact',videos:101})).code,400);
   const items=[1,2,3,4].map(n=>({...review(asinOf(1),n),reviewId:'R'+n,videos:[mediaUrl('imp'+n)],images:[],...(n===4?{rights:'owned',rightsNote:'تصويرنا'}:{})}));
   assert.equal((await call('POST',`/projects/${project.id}/import`,{items})).code,400,'rights must be confirmed');
   const made=await call('POST',`/projects/${project.id}/import`,{items,confirmRights:true});assert.equal(made.code,202);assert(!('lease_token' in made.body)&&!('input' in made.body));

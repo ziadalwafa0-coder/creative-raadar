@@ -1,9 +1,10 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {LogOut,Plus} from 'lucide-react';
+import {LogOut,Plus,UserRound} from 'lucide-react';
 import {Client,isActive,type Job} from './api';
 import {card,date,Empty,Field,field,Loading,Notice,primary,PrivateImage,secondary,StatusBadge} from './ui';
 import {ResearchForm} from './ResearchForm';
 import {ProjectPage} from './ProjectPage';
+import {AccountPage} from './AccountPage';
 import {CustomerReviewsApp} from '../CustomerReviewsApp';
 import type {ReviewVideo} from '../../backend/src/types';
 import type {ReviewImage} from '../browserCollector';
@@ -15,7 +16,7 @@ export function StudioApp({api}:{api:string}){
  const [authorized,setAuthorized]=useState(()=>Boolean(localStorage.getItem('cr_studio_token')));const [route,setRoute]=useState(readRoute);const [status,setStatus]=useState<any>(null);
  const client=useMemo(()=>new Client(api),[api]);client.onExpired=()=>{client.token='';setAuthorized(false);};
  useEffect(()=>{const change=()=>{setRoute(readRoute());window.scrollTo(0,0);};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
- useEffect(()=>{if(authorized)client.get('/status').then(setStatus).catch(()=>{});},[client,authorized]);
+ useEffect(()=>{if(!authorized)return;const load=()=>{if(!document.hidden)client.get('/status').then(setStatus).catch(()=>{});};load();const t=setInterval(load,30000);return()=>clearInterval(t);},[client,authorized]);
  if(!authorized)return <Login client={client} onDone={()=>setAuthorized(true)}/>;
  if(route[0]==='extension')return <div dir="rtl"><nav className="bg-white border-b border-[#dfe7e3] p-3"><a className={secondary} href="#/">رجوع للمشاريع</a></nav><CustomerReviewsApp api={api} onSave={saveFromExtension(client)}/></div>;
  const [page,id,tab]=route;
@@ -23,12 +24,13 @@ export function StudioApp({api}:{api:string}){
   <header className="bg-white border-b border-[#dfe7e3] sticky top-0 z-20"><div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-3">
    <a href="#/" className="font-bold text-lg text-[#1f6f66] ml-auto">Creative Radaar</a>
    {page!=='new'&&<a href="#/new" className={primary}><Plus aria-hidden className="size-4"/>بحث جديد</a>}
+   <a href="#/account" className="size-11 grid place-items-center rounded-lg hover:bg-[#f0f5f3]" aria-label="حسابك"><UserRound aria-hidden className="size-5"/></a>
    <button className="size-11 grid place-items-center rounded-lg hover:bg-[#f0f5f3]" aria-label="تسجيل الخروج" onClick={async()=>{await client.logout();setAuthorized(false);}}><LogOut aria-hidden className="size-5"/></button>
   </div></header>
   <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
    {status&&!status.durable&&<Notice kind="warn">قاعدة البيانات الحالية مؤقتة وقد تُمسح عند إعادة نشر السيرفر. اربط قاعدة دائمة قبل الاستخدام الفعلي.</Notice>}
    {status&&!status.worker&&<Notice kind="warn">الـWorker متوقف؛ المهام الجديدة ستنتظر حتى يعمل.</Notice>}
-   {page==='new'?<ResearchForm client={client} status={status}/>:page==='project'&&id?<ProjectPage key={id} client={client} id={id} tab={tab||'results'} status={status}/>:<Dashboard client={client}/>}
+   {page==='account'?<AccountPage client={client}/>:page==='new'?<ResearchForm client={client} status={status}/>:page==='project'&&id?<ProjectPage key={id} client={client} id={id} tab={tab||'results'} status={status}/>:<Dashboard client={client}/>}
   </main></div>;
 }
 

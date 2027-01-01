@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import {schema} from './schema.ts';
+import {migrations} from './schema.ts';
 
 /** One SQL dialect, two engines: a Postgres server (DATABASE_URL) or embedded Postgres on a local directory. */
 export interface Queryable {query<T=any>(sql:string,params?:unknown[]):Promise<T[]>}
@@ -13,20 +13,20 @@ export interface Db extends Queryable {
 
 async function openPostgres(url:string):Promise<Db>{
  const {default:pg}=await import('pg');
- const pool=new pg.Pool({connectionString:url,max:Number(process.env.DATABASE_POOL)||8});
+ const pool=new pg.Pool({connectionString:url,max:Number(process.env.DATABASE_POOL)||8,connectionTimeoutMillis:10000,query_timeout:30000,keepAlive:true});
  // An idle connection dropped by the server must not crash the worker; the next query reconnects.
  pool.on('error',()=>{});
  return {
   kind:'postgres',durable:true,
   query:async(sql,params)=>(await pool.query(sql,params as any[])).rows,
   async tx(run){
-   const client=await pool.connect();
+   const client=await pool.connect();let broken=false;
    try{
     await client.query('begin');
     const result=await run({query:async(sql,params)=>(await client.query(sql,params as any[])).rows});
     await client.query('commit');return result;
-   }catch(error){await client.query('rollback').catch(()=>{});throw error;}
-   finally{client.release();}
+   }catch(error){await client.query('rollback').catch(()=>{broken=true;});throw error;}
+   finally{client.release(broken);}
   },
   close:()=>pool.end(),
  };
@@ -53,7 +53,10 @@ export async function migrate(db:Db){
  await db.tx(async q=>{
   // API and worker may start together; only one of them applies the schema.
   await q.query('select pg_advisory_xact_lock(727001)');
-  for(const statement of schema)await q.query(statement);
+  await q.query('create table if not exists schema_migrations(id int primary key, name text not null, applied_at timestamptz not null default now())');
+  const done=new Set((await q.query('select id from schema_migrations')).map(r=>r.id));
+  if(!done.size)await q.query('alter table schema_migrations enable row level security');
+  for(const m of migrations.filter(m=>!done.has(m.id))){for(const statement of m.statements)await q.query(statement);await q.query('insert into schema_migrations(id,name) values($1,$2)',[m.id,m.name]);}
  });
 }
 

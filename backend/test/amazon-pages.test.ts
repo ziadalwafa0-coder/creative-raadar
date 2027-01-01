@@ -111,7 +111,7 @@ test('a killed worker resumes a page-based job from its checkpoint without repea
 });
 test('HTTP: saved page to results to CSV and HTML, without names, and the default source stays closed',async()=>{
  assert(adapterFromEnv({}) instanceof DirectAmazonAdapter);assert(adapterFromEnv({STUDIO_SOURCE:'amazon-pages'}) instanceof AmazonPagesAdapter);
- const auth=createAuth();const app=await buildApp({auth,logging:false,studio:{db,adapter:new DirectAmazonAdapter(),workerActive:true}});const s=await setup('Night Guard');const h={authorization:`Bearer ${auth.issue('session',s.user)}`};
+ const auth=createAuth();const app=await buildApp({auth,logging:false,studio:{db,adapter:new DirectAmazonAdapter()}});const s=await setup('Night Guard');const h={authorization:`Bearer ${auth.issue('session',s.user)}`};
  try{
   const html=productPage(A,'Dental "Night" Guard <b>',carousel([customer(A,1),customer(A,2,{creatorType:'seller'})])+writtenReview(7,'=HYPERLINK bad'));
   const read=await app.inject({method:'POST',url:'/api/studio/read-page',headers:{...h,'content-type':'text/html'},payload:html});assert.equal(read.statusCode,200);const page=read.json();assert.equal(page.market,uk);assert.equal(page.items.length,2);assert.equal(page.excluded.seller,1);
