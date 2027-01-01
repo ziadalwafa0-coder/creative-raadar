@@ -164,8 +164,8 @@ test('unverified products wait for the user, and confirming one continues the sa
  });
 });
 test('timeouts and the request budget end a job with its partial results',async()=>{
- const pages={[asinOf(1)]:pagesOf(asinOf(1),5,1)};const slow=new FixtureAdapter([rack(1)],pages);slow.delay=80;const s=await setup('9 Tier Shoe Rack with Cover');const j=await start(s,50);
- await run(quick(slow,{timeoutMs:200}),async()=>{const e=await until(s.user,j.id,done);assert.equal(e.reason_code,'TIMEOUT');assert.equal(e.status,'partial');});
+ const pages={[asinOf(1)]:pagesOf(asinOf(1),5,1)};const slow=new FixtureAdapter([rack(1)],pages);slow.delay=250;const s=await setup('9 Tier Shoe Rack with Cover');const j=await start(s,50);
+ await run(quick(slow,{timeoutMs:800}),async()=>{const e=await until(s.user,j.id,done);assert.equal(e.reason_code,'TIMEOUT');assert.equal(e.status,'partial');});
  const s2=await setup('9 Tier Shoe Rack with Cover');const j2=await start(s2,50);await run(quick(new FixtureAdapter([rack(1)],pages),{maxSourceRequests:3}),async()=>{const e=await until(s2.user,j2.id,done);assert.equal(e.status,'partial');assert.match(e.reason!,/سقف/);});
 });
 
