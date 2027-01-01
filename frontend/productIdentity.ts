@@ -27,6 +27,7 @@ export const productFamilies=[
  ['neck','Cervical Neck Stretcher Foam Pillow',/neck.*(?:stretcher|pillow)|cervical.*(?:traction|pillow)/i],
  ['snore','Nasal Dilator Anti Snoring Device',/nasal dilator|anti.?snor/i],
  ['mouth','Dental Night Guard for Teeth Grinding',/night guard|mouth guard|mouthguard/i],
+ ['pump','Battery Operated Liquid Transfer Pump',/transfer pump|siphon.*pump|pump.*siphon/i],
  ['lumbar','Car Seat Lumbar Support Cushion',/lumbar|seat.*cushion/i],
  ['mop','Floor Cleaning Mop',/mop/i],
  ['storage','Plastic Storage Box Organizer',/storage.*(?:box|container)|organizer/i],
@@ -51,6 +52,7 @@ const descriptions:Partial<Record<ProductFamily,string>>={
  snore:'a small nasal dilator clip inserted in the nose for snoring',
  chainsaw:'a handheld battery powered chainsaw with an exposed metal cutting chain bar',
  burner:'an electric hot plate charcoal burner with a round bowl of burning charcoal',
+ pump:'a handheld liquid transfer pump with a long suction tube and a flexible hose for fuel or water cans',
  fan:'an electric fan with propeller blades inside a circular safety grille',
  vacuum:'a handheld car vacuum cleaner with a suction nozzle and a dust container',
 };

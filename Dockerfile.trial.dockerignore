@@ -1,0 +1,8 @@
+.git
+.data
+.env*
+**/node_modules
+**/.studio-db
+dist
+backend/test
+*.log
