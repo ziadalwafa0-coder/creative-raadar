@@ -9,7 +9,10 @@ import {bootstrapAdmin,newCode,signIn,workersAlive} from '../src/accounts.ts';
 import {createAuth} from '../src/auth.ts';
 import {buildApp} from '../src/index.ts';
 import {interpretInput} from '../src/product/profile.ts';
-import {DirectAmazonAdapter} from '../src/sources/adapter.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DirectAmazonAdapter,SwitchedAdapter} from '../src/sources/adapter.ts';
 import {FixtureAdapter,asinOf,pagesOf,product} from './fixture.ts';
 
 let db:Db,store:Store;
@@ -117,4 +120,21 @@ test('codes are long and random, and built-in codes can be switched off',async()
  process.env.LEGACY_CODES='off';try{assert.equal(await signIn(db,'old-code',builtIn),undefined);}finally{delete process.env.LEGACY_CODES;}
  await db.query('update users set legacy_code=false where id=$1',[id]);assert.equal(await signIn(db,'old-code',builtIn),undefined,'an account with its own code no longer accepts the old one');
  assert.equal(await signIn(db,'not-a-code'),undefined);assert.equal(await signIn(db,{} as any),undefined);
+});
+test('automatic collection is off until an administrator accepts and turns it on, and off again stops the source',async()=>{
+ const live=new FixtureAdapter([product(1,'9 Tier Shoe Rack with Cover')],{[asinOf(1)]:pagesOf(asinOf(1),1,4)});const make=()=>new SwitchedAdapter(live);
+ const auth=createAuth(),u=await newUser(),app=await buildApp({auth,logging:false,studio:{db,adapter:make()}});await db.query(`insert into users(id,role) values('u_boss','admin') on conflict do nothing`);
+ const call=async(method:any,url:string,who:string,payload?:any)=>{const r=await app.inject({method,url:'/api/studio'+url,payload,headers:{authorization:'Bearer '+auth.issue('session',who)}});return {code:r.statusCode,body:r.json()};};
+ const go=async()=>{const pid=await project(u);const made=await call('POST',`/projects/${pid}/jobs`,u,{mode:'discovery',videos:3});const w=new Worker({db,adapter:make(),pollMs:15,probe:async()=>({status:'playable',note:''})});w.start();let j;for(let i=0;i<300&&!(j=await store.job(u,made.body.id)).finished_at;i++)await new Promise(r=>setTimeout(r,20));await w.stop();return j!;};
+ try{
+  await db.query('delete from settings');assert.equal((await go()).status,'blocked');assert.equal(live.calls.length,0);
+  assert.equal((await call('POST','/admin/collection',u,{on:true,accept:true})).code,403);assert.equal((await call('POST','/admin/collection','u_boss',{on:true})).code,400);
+  assert.equal((await call('POST','/admin/collection','u_boss',{on:true,accept:true})).code,200);assert.equal((await call('GET','/status',u)).body.source.markets['amazon.com'].state,'ready');assert.equal((await go()).status,'completed');
+  const n=live.calls.length;await call('POST','/admin/collection','u_boss',{on:false});assert.equal((await go()).status,'blocked');assert.equal(live.calls.length,n);
+ }finally{await app.close();}
+});
+test('the service can hand out the built pages without opening the API or other files',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'site-'));fs.writeFileSync(path.join(dir,'index.html'),'<h1>ok</h1>');const app=await buildApp({logging:false,siteDir:dir,studio:{db,adapter:new DirectAmazonAdapter()}});
+ try{const r=await app.inject({url:'/'});assert.equal(r.statusCode,200);assert.match(r.body,/ok/);for(const url of ['/api/studio/dashboard','/api/auth/session','/api//x','/%61pi/search?q=night+guard&id=x','/%61pi/media?u=https://m.media-amazon.com/a.mp4'])assert.equal((await app.inject({url})).statusCode,401,url);assert.notEqual((await app.inject({url:'/..%2f..%2fetc/passwd'})).statusCode,200);assert.equal((await app.inject({url:'/.env'})).statusCode,404);}
+ finally{await app.close();fs.rmSync(dir,{recursive:true});}
 });

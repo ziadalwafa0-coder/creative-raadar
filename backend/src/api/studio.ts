@@ -38,14 +38,14 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  const user=(req:FastifyRequest)=>(req as any).user as string;const param=(req:FastifyRequest,name='id')=>id((req.params as any)[name]);
  const publicJob=(j:Job)=>{const {lease_token,input,user_id,...rest}=j as any;return {...rest,lease_owner:undefined,markets:input?.markets?.length?input.markets:[j.marketplace],match_level:input?.matchLevel||'near',skip_seen:input?.skipSeen===true,cancelling:Boolean(j.cancel_requested&&!j.finished_at)};};
 
- app.get('/status',async()=>({
-  database:db.kind,durable:db.durable,worker:await workersAlive(db)>0,source:{id:adapter.id,label:adapter.label,markets:Object.fromEntries(Object.keys(markets).map(m=>[m,adapter.status(m as Marketplace)]))}}));
+ app.get('/status',async()=>{await adapter.refresh?.(db);return {
+  database:db.kind,durable:db.durable,worker:await workersAlive(db)>0,source:{id:adapter.id,label:adapter.label,markets:Object.fromEntries(Object.keys(markets).map(m=>[m,adapter.status(m as Marketplace)]))}};});
  app.get('/dashboard',async req=>{
   const jobs=await db.query(`select j.*,p.name as project_name from jobs j join projects p on p.id=j.project_id where j.user_id=$1 order by (j.finished_at is null) desc,j.updated_at desc limit 20`,[user(req)]);
   return {projects:await store.projects(user(req)),jobs:jobs.map(publicJob)};
  });
  app.get('/account',async req=>{const [u]=await db.query('select name,role from users where id=$1',[user(req)]);return {id:user(req),...u,...await usage(db,user(req))};});
- await app.register(scope=>adminRoutes(scope,{db}),{prefix:'/admin'});
+ await app.register(scope=>adminRoutes(scope,{db,switchable:Boolean(adapter.refresh)}),{prefix:'/admin'});
  app.delete('/projects/:id',async req=>{await store.deleteProject(user(req),param(req));return {ok:true};});
  app.post('/projects',async req=>store.createProject(user(req),str((req.body as any)?.name,120,'اسم المشروع',2)));
  app.patch('/projects/:id',async req=>{const b=(req.body||{}) as any;await store.updateProject(user(req),param(req),{name:b.name===undefined?undefined:str(b.name,120,'اسم المشروع',2),archived:typeof b.archived==='boolean'?b.archived:undefined});return {ok:true};});
@@ -83,6 +83,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   const videos=count(b.videos,'عدد الفيديوهات'),images=count(b.images,'عدد الصور');if(!videos&&!images)throw bad('اختر عدد فيديوهات أو صور');
   const list=b.markets===undefined?undefined:Array.isArray(b.markets)&&b.markets.length&&b.markets.length<=9&&b.markets.every((m:unknown)=>typeof m==='string'&&Object.hasOwn(markets,m))?[...new Set(b.markets)]:null;if(list===null)throw bad('اختر متجرًا واحدًا على الأقل من القائمة');
   if(b.matchLevel!==undefined&&!Object.hasOwn(collected,b.matchLevel))throw bad('درجة التطابق غير معروفة');
+  await adapter.refresh?.(db);
   const job=await store.createJob(user(req),param(req),{mode:b.mode,source:adapter.id,videos,images,input:{markets:b.mode==='discovery'?list:undefined,matchLevel:b.matchLevel,skipSeen:b.skipSeen===true},idempotencyKey:b.requestId?id(b.requestId):undefined});
   return reply.code(202).send(publicJob(job));
  });

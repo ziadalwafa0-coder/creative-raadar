@@ -39,7 +39,7 @@ export async function openSession(db:Db,user:string,tokenHash:string,issued:numb
 
 /** ADMIN_CODE creates the first administrator. Changing it retires the previous one. */
 export async function bootstrapAdmin(db:Db,code:string|undefined){
- if(!code)return;if(code.trim().length<20||code.length>100)throw Error('ADMIN_CODE must be 20 to 100 characters');
+ if(!code)return;if(code.trim().length<12||code.length>100)throw Error('ADMIN_CODE must be 12 to 100 characters');
  await db.tx(async q=>{
   await q.query(`insert into users(id,name,role) values($1,'الإدارة','admin') on conflict do nothing`,[isAdminId]);
   const [fresh]=await q.query('insert into access_codes(code_hash,user_id) values($1,$2) on conflict do nothing returning code_hash',[hash(code),isAdminId]);

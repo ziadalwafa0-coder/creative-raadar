@@ -105,4 +105,5 @@ const ownership=[
 /** Each entry runs once per database, in order, and is recorded in schema_migrations. Never edit a released entry: add a new one. */
 export const migrations:{id:number;name:string;statements:string[]}[]=[
  {id:1,name:'baseline',statements:baseline},{id:2,name:'accounts',statements:accounts},{id:3,name:'ownership',statements:ownership},
+ {id:4,name:'settings',statements:[`create table settings(key text primary key, value jsonb not null, updated_at timestamptz not null default now())`,`alter table settings enable row level security`]},
 ];

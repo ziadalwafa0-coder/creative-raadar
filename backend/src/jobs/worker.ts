@@ -58,7 +58,7 @@ export class Worker {
   await this.o.db.query(`delete from product_images i where i.created_at<now()-interval '1 day' and not exists(select 1 from product_profiles p where p.image_id=i.id)`);
  }
  private async tick(){
-  await this.report();
+  await this.report();await this.o.adapter.refresh?.(this.o.db);
   while(!this.stopped&&this.running.size<this.o.concurrency){
    const job=await this.claim();if(!job)return;
    const controller=new AbortController();

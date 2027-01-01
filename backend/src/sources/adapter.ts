@@ -1,5 +1,6 @@
 import {AmazonPagesAdapter} from './amazon-pages.ts';
 import {markets,SourceError,type Marketplace} from '../types.ts';
+import type {Queryable} from '../db/index.ts';
 import type {Excluded} from './product-page.ts';
 import {parseRatingsCount,safeMediaUrl,videoType} from '../utils.ts';
 
@@ -21,6 +22,8 @@ export interface ReviewPage {reviews:SourceReview[];nextCursor?:string;
 export interface SourceStatus {state:'ready'|'blocked';code?:string;reason?:string}
 export interface SourceAdapter {
  readonly id:string;readonly label:string;
+ /** Re-reads a setting that the administrator can change while the service runs. */
+ refresh?(db:Queryable):Promise<void>;
  status(market:Marketplace):SourceStatus;
  /** Rules that can only be learned by asking the source, such as robots.txt. Called once per marketplace per run. */
  prepare?(market:Marketplace,mode:'exact'|'discovery',signal:AbortSignal):Promise<SourceStatus>;
@@ -144,10 +147,24 @@ export function parseImport(raw:unknown,market:Marketplace,defaultAsin?:string):
 }
 const isHttps=(v:unknown)=>{try{const u=new URL(String(v));return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}};
 
+/** Automatic reading of public Amazon pages, off until an administrator turns it on. Turning it off also stops jobs at their next request. */
+export class SwitchedAdapter implements SourceAdapter {
+ private on=false;private readonly off=new DirectAmazonAdapter();
+ constructor(private readonly live:SourceAdapter){}
+ private get now():SourceAdapter{return this.on?this.live:this.off;}
+ get id(){return this.now.id;}get label(){return this.now.label;}
+ async refresh(db:Queryable){const [row]=await db.query(`select value from settings where key='collection'`);this.on=row?.value?.on===true;}
+ status(market:Marketplace){return this.now.status(market);}
+ async prepare(market:Marketplace,mode:'exact'|'discovery',signal:AbortSignal){const a=this.now;return a.prepare?a.prepare(market,mode,signal):a.status(market);}
+ search(query:string,market:Marketplace,page:number,signal:AbortSignal){return this.now.search(query,market,page,signal);}
+ product(asin:string,market:Marketplace,signal:AbortSignal){return this.now.product(asin,market,signal);}
+ reviews(asin:string,market:Marketplace,cursor:string|null,signal:AbortSignal){return this.now.reviews(asin,market,cursor,signal);}
+}
 /** STUDIO_SOURCE selects the source; nothing is contacted unless a provider is configured on purpose. */
 export function adapterFromEnv(env=process.env):SourceAdapter{
  if(env.STUDIO_SOURCE==='amazon-pages')return new AmazonPagesAdapter({about:env.STUDIO_BOT_URL||undefined});
- if(env.STUDIO_SOURCE!=='gateway')return new DirectAmazonAdapter();
+ if(env.STUDIO_SOURCE==='off')return new DirectAmazonAdapter();
+ if(env.STUDIO_SOURCE!=='gateway')return new SwitchedAdapter(new AmazonPagesAdapter({about:env.STUDIO_BOT_URL||undefined}));
  const list=(env.STUDIO_PROVIDER_MARKETS||'').split(',').map(v=>v.trim()).filter(v=>Object.hasOwn(markets,v)) as Marketplace[];
  return new GatewayAdapter({url:env.STUDIO_PROVIDER_URL,key:env.STUDIO_PROVIDER_KEY,label:env.STUDIO_PROVIDER_LABEL,markets:list.length?list:undefined});
 }

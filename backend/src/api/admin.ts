@@ -12,7 +12,7 @@ const readLimits=(v:any):Partial<Limits>=>{
 };
 
 /** Account management and service health. Shows usage totals only, never what is inside a customer's projects. */
-export async function adminRoutes(app:FastifyInstance,{db}:{db:Db}){
+export async function adminRoutes(app:FastifyInstance,{db,switchable}:{db:Db;switchable:boolean}){
  app.addHook('preHandler',async req=>{if((req as any).role!=='admin')throw new ApiError(403,'هذه الصفحة للإدارة فقط','FORBIDDEN');});
  const me=(req:any)=>req.user as string;
  app.get('/overview',async()=>{
@@ -29,7 +29,15 @@ export async function adminRoutes(app:FastifyInstance,{db}:{db:Db}){
   const outcomes=await db.query(`select status,coalesce(reason_code,'') as code,count(*)::int as n from jobs where finished_at>now()-interval '24 hours' group by 1,2 order by 3 desc`);
   const workers=await db.query(`select id,started_at,seen_at,running,capacity from workers where seen_at>now()-interval '30 seconds' order by started_at`);
   const log=await db.query('select at,action,target,details from audit_log order by id desc limit 20');
-  return {users:users.map(u=>({...u,limits:limitsOf(u.limits)})),queue,outcomes,workers,log};
+  const [setting]=await db.query(`select value from settings where key='collection'`);
+  return {collection:{switchable,on:setting?.value?.on===true},users:users.map(u=>({...u,limits:limitsOf(u.limits)})),queue,outcomes,workers,log};
+ });
+ /** The owner's own decision: Amazon's conditions restrict automated tools, so switching on needs an explicit acceptance. */
+ app.post('/collection',async req=>{
+  const b=(req.body||{}) as any;if(!switchable)throw new ApiError(409,'المصدر محدد من إعدادات السيرفر');if(typeof b.on!=='boolean')throw bad('حالة غير معروفة');
+  if(b.on&&b.accept!==true)throw bad('وافق على المسؤولية أولًا');
+  await db.tx(async q=>{await q.query(`insert into settings(key,value) values('collection',$1) on conflict(key) do update set value=excluded.value,updated_at=now()`,[JSON.stringify({on:b.on})]);await audit(q,me(req),b.on?'collection.on':'collection.off','collection');});
+  return {on:b.on};
  });
  app.post('/users',async(req,reply)=>{
   const b=(req.body||{}) as any,name=nameOf(b.name),limits=b.limits===undefined?{}:readLimits(b.limits),id=newUserId(),code=newCode();

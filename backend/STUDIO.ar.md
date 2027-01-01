@@ -97,7 +97,7 @@ CREATIVE_RADAAR_DB_DIR=./.studio-db SESSION_SECRET=ضع-قيمة-طويلة npm 
 ## النشر
 
 1. أنشئ قاعدة Postgres، وضع رابطها في `DATABASE_URL`. الجداول تُنشأ وحدها. مع Supabase استخدم رابط Session pooler.
-2. انشر مجلد `backend` بالـDockerfile الموجود كخدمة **جديدة**، وضع `SESSION_SECRET` ثابتًا و`FRONTEND_ORIGINS` بعنوان الواجهة. مع `DATABASE_URL` يرفض السيرفر العمل لو كان `SESSION_SECRET` أقصر من 32 رمزًا. ضع `ADMIN_CODE` (20 رمزًا على الأقل) لإنشاء حساب الإدارة، و`TRUST_PROXY=true` خلف Railway حتى لا يتقاسم الزوار حد محاولات الدخول.
+2. انشر مجلد `backend` بالـDockerfile الموجود كخدمة **جديدة**، وضع `SESSION_SECRET` ثابتًا و`FRONTEND_ORIGINS` بعنوان الواجهة. مع `DATABASE_URL` يرفض السيرفر العمل لو كان `SESSION_SECRET` أقصر من 32 رمزًا. ضع `ADMIN_CODE` (12 رمزًا على الأقل) لإنشاء حساب الإدارة، و`TRUST_PROXY=true` خلف Railway حتى لا يتقاسم الزوار حد محاولات الدخول.
 3. ابنِ الواجهة مع `VITE_REVIEWS_API_URL` بعنوان الخدمة.
 4. افتح `/health` وتأكد من `"durable":true` و`"worker":true`.
 

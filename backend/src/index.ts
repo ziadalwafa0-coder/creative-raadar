@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import fastifyStatic from '@fastify/static';
 import rateLimit from '@fastify/rate-limit';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
@@ -25,7 +26,7 @@ import {studioRoutes,tokenHash} from './api/studio.ts';
 import {openMedia,rewriteManifest} from './media.ts';
 import {safeMediaUrl} from './utils.ts';
 
-export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;logging?:boolean;auth?:ReturnType<typeof createAuth>;studio?:{db:Db;adapter:SourceAdapter}}={}){
+export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;logging?:boolean;auth?:ReturnType<typeof createAuth>;studio?:{db:Db;adapter:SourceAdapter};siteDir?:string}={}){
  const app=Fastify({bodyLimit:65536,trustProxy:process.env.TRUST_PROXY==='true'?(_address:string,hop:number)=>hop<1:false,logger:options.logging===false?false:{redact:['req.headers.authorization','req.headers.cookie','req.headers.x-admin-key'],serializers:{req:req=>({method:req.method,path:String(req.url).split('?')[0]})}}});
  const origins=(process.env.FRONTEND_ORIGINS||'https://creative-raadar.vercel.app,http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim());
  await app.register(cors,{origin:origins,allowedHeaders:['Content-Type','Authorization','Range','X-Admin-Key'],exposedHeaders:['Content-Range','Accept-Ranges','Content-Length'],methods:['GET','POST','PUT','PATCH','DELETE','OPTIONS']});
@@ -36,7 +37,7 @@ export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;lo
  const bearer=(request:any)=>String(request.headers.authorization||'').replace(/^Bearer\s+/i,'');
  app.addHook('onRequest',async(req,reply)=>{
   reply.header('Cache-Control','no-store').header('X-Content-Type-Options','nosniff');
-  const path=req.url.split('?')[0];if(req.method==='OPTIONS'||path==='/health'||path==='/api/health'||path==='/ready'||path==='/api/auth/login'||path.startsWith('/api/debug/'))return;
+  const path=req.url.split('?')[0];if(req.method==='OPTIONS'||path==='/health'||path==='/api/health'||path==='/ready'||(options.siteDir&&![path,req.routeOptions.url||''].some(p=>p==='/api'||p.startsWith('/api/')))||path==='/api/auth/login'||path.startsWith('/api/debug/'))return;
   if(path==='/api/media'){
    const q=req.query as any;// Saving a file needs its own ticket, issued only for media the user owns or licensed.
    if(auth.verify(String(q.ticket||''),q.download==='1'?'download':'media',String(q.u||'')))return;
@@ -121,6 +122,8 @@ export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;lo
  });
  const studio=options.studio;
  if(studio)await app.register(scope=>studioRoutes(scope,{store:new Store(studio.db),auth,adapter:studio.adapter}),{prefix:'/api/studio'});
+ // One service can also serve the built pages, so a trial needs a single address and no cross-site setup.
+ if(options.siteDir)await app.register(fastifyStatic,{root:path.resolve(options.siteDir),cacheControl:false,setHeaders:(reply,file)=>{reply.header('Cache-Control',/[\\/]assets[\\/]/.test(file)?'public, max-age=31536000, immutable':'no-cache');reply.header('X-Frame-Options','DENY');reply.header('Referrer-Policy','strict-origin-when-cross-origin');}});
  app.addHook('onClose',async()=>{await publicSource.close();});
  return app;
 }
@@ -129,7 +132,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
  const db=await openDb(dbOptionsFromEnv());await bootstrapAdmin(db,process.env.ADMIN_CODE);const adapter=adapterFromEnv();
  // WORKER=off lets a second service run `npm run worker` against the same DATABASE_URL.
  const worker=process.env.WORKER==='off'?undefined:new Worker({db,adapter,embedder:process.env.STUDIO_VISION==='mobilenet'?loadEmbedder:undefined,concurrency:Number(process.env.WORKER_CONCURRENCY)||2,log:(level,event,data)=>app.log[level](data,event)});
- const app=await buildApp({studio:{db,adapter}});
+ const app=await buildApp({studio:{db,adapter},siteDir:process.env.SITE_DIR||undefined});
  if(!process.env.SESSION_SECRET)app.log.warn('SESSION_SECRET is not set: sign-ins will not survive a restart');
  if(!db.durable)app.log.warn('The studio database is on a disk that may not survive a redeploy: set DATABASE_URL or CREATIVE_RADAAR_DB_DIR');
  await app.listen({host:'0.0.0.0',port:Number(process.env.PORT)||4320});worker?.start();
