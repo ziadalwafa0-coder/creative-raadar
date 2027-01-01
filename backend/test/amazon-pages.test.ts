@@ -24,7 +24,7 @@ test('parser: only a proven customer review of this exact product counts, in HLS
  const good=items(customer(A,1),customer(A,2,{videoURL:clip('m2','mp4.480.mp4')}),customer(A,3,{creatorType:undefined}));
  assert.deepEqual(good.videos.map(v=>v.id),[rid(1),rid(2),rid(3)]);assert.equal(good.videos[0].sourceUrl,`https://www.amazon.co.uk/gp/customer-reviews/${rid(1)}`);assert.equal(good.videos[0].title,'Review & video 1');
  for(const [why,extra]of [['seller',{creatorType:'Seller'}],['seller',{creatorType:'influencer'}],['seller',{creatorType:'brand'}],['seller',{creatorType:'Manufacturer'}],['seller',{segmentName:'From the Brand'}],
-  ['otherProduct',{productAsin:B}],['otherProduct',{segmentName:'Related Products'}],['otherProduct',{segmentName:'Other products'}],
+  ['otherProduct',{productAsin:B}],['otherProduct',{segmentName:'Related Products'}],['otherProduct',{segmentName:'Other products'}],['otherProduct',{segmentName:'related'}],['otherProduct',{segmentName:'Other'}],
   ['unclassified',{productAsin:''}],['unclassified',{fullReviewLink:''}],['unclassified',{fullReviewLink:'/gp/customer-reviews/'}],['unclassified',{fullReviewLink:`https://www.amazon.com/gp/customer-reviews/${rid(1)}`}],['unclassified',{creatorType:'',aciContentId:''}],['unclassified',{creatorType:'partner'}],
   ['unsafe',{videoURL:'https://evil.test/a.mp4'}],['unsafe',{videoURL:'http://m.media-amazon.com/a.mp4'}],['unsafe',{videoURL:'https://m.media-amazon.com/a.html'}],['unsafe',{videoURL:'https://m.media-amazon.com.evil.test/a.mp4'}]] as const){
   const r=items(customer(A,1,extra));assert.equal(r.videos.length,0,JSON.stringify(extra));assert.equal(r.excluded[why],1,why+JSON.stringify(extra));}
@@ -40,10 +40,25 @@ test('page: entities, written reviews and photos are read, names are not, and a 
  assert(!JSON.stringify(p).includes('Private Name'));const saved=readSavedPage(html);assert.equal(saved.market,uk);assert.equal(saved.asin,A);
  assert.throws(()=>readSavedPage('<html><body>hello</body></html>'),/ليس صفحة منتج/);assert.throws(()=>readProductPage(openPage(html),B,uk),/موديلًا آخر/);
 });
+test('page: a video inside a written review needs that review to name this product (from Adapter V2)',()=>{
+ const card=(n:number,attrs:string,media:string)=>`<div data-hook="review" id="${rid(n)}" ${attrs}>${media}</div>`;const mine=`data-reviewed-asin="${A}"`;
+ const read=(body:string)=>{const p=readProductPage(openPage(productPage(A,'Dental Night Guard',body)),A,uk);return {urls:p.reviews.filter(r=>r.asin===A).flatMap(r=>r.videos.map(v=>v.url)),excluded:p.excluded};};
+ for(const media of [`<div data-video-url="${clip('v','mp4')}"></div>`,`<video src="${clip('v','mp4')}"></video>`,`<video><source src="${clip('v')}"></video>`,`<input class="video-url" value="${clip('v','mp4')}">`])assert.equal(read(card(1,mine,media)).urls.length,1,media);
+ const strip=`<a data-hook="format-strip" href="/x/product-reviews/${A}/ref=y">Colour</a>`;const video=`<video src="${clip('v','mp4')}"></video>`;assert.equal(read(card(1,'',strip+video)).urls.length,1);
+ const unproven=read(card(1,'',video));assert.deepEqual(unproven.urls,[]);assert.equal(unproven.excluded.unclassified,1);
+ assert.deepEqual(read(card(1,`data-reviewed-asin="${B}"`,video)).urls,[]);assert.deepEqual(read(card(1,mine,'')+video).urls,[],'a video outside the review is not its video');
+ assert.deepEqual(read(card(1,mine,`<div data-reviewid="${rid(2)}">${video}</div>`)).urls,[]);assert.equal(read(card(1,mine,'<video src="https://evil.test/a.mp4"></video>')).excluded.unsafe,1);
+ assert.deepEqual(read(carousel([customer(A,1)])+card(1,mine,video)).urls,[clip('c1')],'the same review in both places is one video');
+});
+test('page: review photos in the newer thumbnail buttons are read once each (from Adapter V2)',()=>{
+ const tile=(n:number,photo:string)=>`<button data-mix-operations="SingleReviewMediaImageThumbnailClickHandler" data-reviewid="${rid(n)}"><img src="https://m.media-amazon.com/images/I/${photo}.jpg"></button>`;
+ const p=readProductPage(openPage(productPage(A,'Night Guard',`<div data-hook="review" id="${rid(1)}">${tile(1,'a._SY50_')}${tile(1,'a._SY80_')}${tile(2,'b._SY50_')}</div>`)),A,uk);
+ assert.deepEqual(p.reviews[0].images,['https://m.media-amazon.com/images/I/a.jpg']);
+});
 test('page: challenge, sign-in and error pages are blocks, never "no videos"',()=>{
  const code=(html:string)=>{try{openPage(html);return 'ok';}catch(e:any){return e.code;}};
  assert.equal(code('<body><form action="/errors/validateCaptcha"></form></body>'),'CAPTCHA');assert.equal(code('<body>Click the button below to continue shopping</body>'),'CAPTCHA');
- assert.equal(code('<body><form name="signIn"></form></body>'),'LOGIN_WALL');assert.equal(code('<title>Sorry! Something went wrong!</title><body></body>'),'BLOCKED');assert.equal(code(productPage(A,'Fine')),'ok');
+ assert.equal(code('<body><form name="signIn"></form></body>'),'LOGIN_WALL');assert.equal(code('<title>Amazon Sign-In</title><form action="/ap/signin"></form>'),'LOGIN_WALL');assert.equal(code(productPage(A,'Fine','<form action="/ap/signin"></form>')),'ok','a sign-in link in a real page is not a wall');assert.equal(code('<title>Sorry! Something went wrong!</title><body></body>'),'BLOCKED');assert.equal(code(productPage(A,'Fine')),'ok');
 });
 test('robots.txt: own group first, longest rule wins, wildcards and crawl delay',()=>{
  const text='User-agent: *\nDisallow: /gp/\nAllow: /gp/product$\nDisallow: /*?secret=\nCrawl-delay: 7\n\nUser-agent: OtherBot\nUser-agent: CreativeRadaar\nDisallow: /s\nAllow: /shop # note\n';

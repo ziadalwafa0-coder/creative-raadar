@@ -27,7 +27,7 @@ export function readVideoItems(blocks:string[],asin:string,market:Marketplace):{
    const creator=String(item.creatorType||'').trim().toLowerCase(),segment=String(item.segmentName||'');
    if(notCustomers.has(creator)||/from the (?:brand|manufacturer|seller)/i.test(segment)){excluded.seller++;continue;}
    const productAsin=String(item.productAsin||'').trim().toUpperCase();
-   if(/\b(?:related|other|similar) (?:products?|videos?|items?)\b/i.test(segment)||(productAsin&&productAsin!==asin)){excluded.otherProduct++;continue;}
+   if(/\brelated\b|^\s*(?:other|similar)\s*$|\b(?:other|similar) (?:products?|videos?|items?)\b/i.test(segment)||(productAsin&&productAsin!==asin)){excluded.otherProduct++;continue;}
    const id=reviewOn(item.fullReviewLink,market);
    const customer=creator==='customer'||(!creator&&String(item.aciContentId||'').startsWith('amzn1.productreview.'));
    if(!productAsin||!customer||!id){excluded.unclassified++;continue;}
@@ -51,7 +51,7 @@ export function openPage(html:string):HTMLElement {
  const doc=parse(html);for(const node of doc.querySelectorAll('script,style,noscript'))node.remove();
  const title=words(doc.querySelector('title')),body=words(doc.querySelector('body')||doc).slice(0,20000);
  if(doc.querySelector('form[action*="validateCaptcha"],#captchacharacters')||/Robot Check|Enter the characters you see|Type the characters|verify.{0,20}human|Click the button below to continue shopping/i.test(body))throw new SourceError('CAPTCHA','أمازون طلب تحققًا بشريًا؛ توقفنا');
- if(doc.querySelector('form[name="signIn"],input[type="password"]'))throw new SourceError('LOGIN_WALL','أمازون طلب تسجيل الدخول؛ توقفنا');
+ if(doc.querySelector('form[name="signIn"],input[type="password"]')||(!doc.querySelector('#productTitle,[data-component-type="s-search-result"]')&&doc.querySelector('form[action*="/ap/signin"]')))throw new SourceError('LOGIN_WALL','أمازون طلب تسجيل الدخول؛ توقفنا');
  if(isAmazonErrorPage(title,body)||/Service Unavailable|Sorry! Something went wrong/i.test(title))throw new SourceError('BLOCKED','أمازون أرجع صفحة خطأ بدل المنتج؛ توقفنا');
  return doc;
 }
@@ -65,18 +65,28 @@ export function readProductPage(doc:HTMLElement,asin:string,market:Marketplace):
  const reviews=new Map(videos.map(v=>[v.id!,v]));
  for(const node of doc.querySelectorAll('[data-hook="review"]')){
   const id=(node.getAttribute('id')||'').match(/(?:^|-)(R[A-Z0-9]{9,20})$/)?.[1];if(!id)continue;
-  const variant=node.querySelector('a[data-hook="format-strip"]')?.getAttribute('href')?.match(/\/(?:dp|product-reviews)\/([A-Z0-9]{10})/i)?.[1]?.toUpperCase();
+  const named=(node.getAttribute('data-reviewed-asin')||node.getAttribute('data-review-asin')||node.querySelector('[data-reviewed-asin]')?.getAttribute('data-reviewed-asin')||'').toUpperCase();
+  const variant=/^[A-Z0-9]{10}$/.test(named)?named:node.querySelector('a[data-hook="format-strip"]')?.getAttribute('href')?.match(/\/(?:dp|product-reviews)\/([A-Z0-9]{10})/i)?.[1]?.toUpperCase();
   const stars=words(node.querySelector('[data-hook="review-star-rating"],[data-hook="cmps-review-star-rating"]')).replace(',','.').match(/\d(?:\.\d)?/)?.[0];
   const heading=node.querySelector('[data-hook="review-title"]');
-  const images=node.querySelectorAll('img[data-hook="review-image-tile"],img.review-image-tile').map(i=>i.getAttribute('data-src')||i.getAttribute('src')||'').filter(safeMediaUrl).map(fullSize);
+  const images=node.querySelectorAll('img[data-hook="review-image-tile"],img.review-image-tile,img.review-image,[data-mix-operations*="SingleReviewMediaImageThumbnail"] img').filter(n=>ownedBy(n,id)).map(i=>i.getAttribute('data-src')||i.getAttribute('src')||'').filter(safeMediaUrl).map(fullSize);
   // Deliberately no reviewer name, profile link or avatar: nothing here needs them.
   const read:SourceReview={id,asin:variant||asin,title:text(words(heading?.querySelectorAll('span').filter(s=>!s.getAttribute('class')).at(-1))||words(heading),300),body:text(words(node.querySelector('[data-hook="review-body"]')),8000),
    rating:stars?Number(stars):undefined,date:text(words(node.querySelector('[data-hook="review-date"]')),60),sourceUrl:reviewUrl(id,market),videos:[],images:[...new Set(images)]};
+  // A video can sit inside the written review instead of the carousel. It counts only when the review names this exact ASIN.
+  if(!reviews.has(id)&&(!variant||variant===asin)){
+   const urls=node.querySelectorAll(inlineVideo).filter(n=>ownedBy(n,id)).map(n=>n.getAttribute('data-video-url')||n.getAttribute('data-video-src')||n.getAttribute('src')||n.getAttribute('value')||'').filter(Boolean);
+   const url=urls.find(u=>safeMediaUrl(u)&&videoType(u));
+   if(url&&variant)read.videos=[{url}];else if(url)excluded.unclassified++;else if(urls.length)excluded.unsafe++;
+  }
   const video=reviews.get(id);reviews.set(id,video?{...read,asin:video.asin,title:read.title||video.title,videos:video.videos}:read);
  }
  const image=doc.querySelector('#landingImage,#imgBlkFront');const src=image?.getAttribute('data-old-hires')||image?.getAttribute('src')||'';
  return {asin,title:title.slice(0,500),imageUrl:safeMediaUrl(src)?src:undefined,reviews:[...reviews.values()],excluded};
 }
+const inlineVideo='[data-video-url],[data-video-src],video[src],video source[src],input.video-url';
+/** Media that carries another review's id belongs to that review, wherever it sits on the page. */
+const ownedBy=(node:HTMLElement,id:string)=>{const owner=node.closest('[data-reviewid]')?.getAttribute('data-reviewid');return !owner||owner===id;};
 /** Review tiles are cropped thumbnails; the same file without the size suffix is the full photo. */
 const fullSize=(url:string)=>url.replace(/\._[^/]*(?=\.\w+$)/,'');
 
