@@ -110,7 +110,7 @@ test('a killed worker resumes a page-based job from its checkpoint without repea
  assert.equal(web.opened().filter(u=>u.endsWith('/s')).length,1);assert(web.opened().length<=6,'only the interrupted page may repeat');
 });
 test('HTTP: saved page to results to CSV and HTML, without names, and the default source stays closed',async()=>{
- assert(adapterFromEnv({}) instanceof DirectAmazonAdapter);assert(adapterFromEnv({STUDIO_SOURCE:'amazon-pages'}) instanceof AmazonPagesAdapter);
+ const closed=adapterFromEnv({});await db.query(`delete from settings where key='collection'`);await closed.refresh!(db);assert.equal(closed.status('amazon.com').state,'blocked');assert(adapterFromEnv({STUDIO_SOURCE:'off'}) instanceof DirectAmazonAdapter);assert(adapterFromEnv({STUDIO_SOURCE:'amazon-pages'}) instanceof AmazonPagesAdapter);
  const auth=createAuth();const app=await buildApp({auth,logging:false,studio:{db,adapter:new DirectAmazonAdapter()}});const s=await setup('Night Guard');const h={authorization:`Bearer ${auth.issue('session',s.user)}`};
  try{
   const html=productPage(A,'Dental "Night" Guard <b>',carousel([customer(A,1),customer(A,2,{creatorType:'seller'})])+writtenReview(7,'=HYPERLINK bad'));

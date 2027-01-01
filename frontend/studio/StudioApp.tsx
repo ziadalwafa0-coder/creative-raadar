@@ -21,9 +21,9 @@ export function StudioApp({api}:{api:string}){
  if(route[0]==='extension')return <div dir="rtl"><nav className="bg-white border-b border-[#dfe7e3] p-3"><a className={secondary} href="#/">رجوع للمشاريع</a></nav><CustomerReviewsApp api={api} onSave={saveFromExtension(client)}/></div>;
  const [page,id,tab]=route;
  return <div dir="rtl" className="min-h-screen bg-[#f3f6f4] text-[#1d2b27] text-base">
-  <header className="bg-white border-b border-[#dfe7e3] sticky top-0 z-20"><div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-3">
-   <a href="#/" className="font-bold text-lg text-[#1f6f66] ml-auto">Creative Radaar</a>
-   {page!=='new'&&<a href="#/new" className={primary}><Plus aria-hidden className="size-4"/>بحث جديد</a>}
+  <header className="bg-white border-b border-[#dfe7e3] sticky top-0 z-20"><div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-1 sm:gap-3">
+   <a href="#/" className="font-bold text-lg text-[#1f6f66] ml-auto whitespace-nowrap">Creative Radaar</a>
+   {page!=='new'&&<a href="#/new" className={`${primary} whitespace-nowrap !px-3 sm:!px-5`}><Plus aria-hidden className="size-4"/>بحث جديد</a>}
    <a href="#/account" className="size-11 grid place-items-center rounded-lg hover:bg-[#f0f5f3]" aria-label="حسابك"><UserRound aria-hidden className="size-5"/></a>
    <button className="size-11 grid place-items-center rounded-lg hover:bg-[#f0f5f3]" aria-label="تسجيل الخروج" onClick={async()=>{await client.logout();setAuthorized(false);}}><LogOut aria-hidden className="size-5"/></button>
   </div></header>

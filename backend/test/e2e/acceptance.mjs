@@ -19,7 +19,7 @@ const shot=async(page,name)=>{if(SHOTS){await page.waitForTimeout(400);await pag
 try{
  const a=await open(server.token,{viewport:{width:1280,height:900}});await a.page.goto(SITE+'/#/new');
  await a.page.getByLabel('اسم المنتج').first().fill('جزامة ٩ دور بغطاء');await a.page.getByText('الاثنان',{exact:true}).click();await a.page.getByLabel('عدد الفيديوهات (1-100)').fill('16');await a.page.getByLabel('عدد الصور (1-100)').fill('6');await shot(a.page,'1-new');
- const started=Date.now();await a.page.getByRole('button',{name:'ابدأ البحث'}).click();await a.page.waitForURL(/project\/.*results/);const returned=Date.now()-started;const project=a.page.url().match(/project\/([^/]+)/)[1];
+ const started=Date.now();await a.page.getByRole('button',{name:'ابدأ البحث'}).click();await a.page.waitForURL(/project\/.*results/).catch(async e=>{throw Error(`no job page: ${await a.page.getByRole('alert').allInnerTexts()}`,{cause:e});});const returned=Date.now()-started;const project=a.page.url().match(/project\/([^/]+)/)[1];
  await a.page.getByText('تقدر تقفل الصفحة').waitFor();assert.deepEqual(a.errors,[]);await a.c.close();console.log(`job created in ${returned} ms; browser closed`);
  const job=(await api(server.token,'/projects/'+project)).jobs[0];
  const mid=await wait(async()=>{const r=await api(server.token,'/jobs/'+job.id);return r.job.progress.videos>=4&&r.job;});assert(!mid.finished_at);await kill(server);console.log(`server killed at ${mid.progress.videos} videos, status ${mid.status}`);

@@ -94,7 +94,18 @@ CREATIVE_RADAAR_DB_DIR=./.studio-db SESSION_SECRET=ضع-قيمة-طويلة npm 
 
 وفي نافذة أخرى من جذر المشروع: `VITE_REVIEWS_API_URL=http://127.0.0.1:4320 npm run dev:frontend` ثم افتح `http://127.0.0.1:5173` وادخل بكودك.
 
+## سيرفر تجريبي مجاني بخدمة واحدة
+
+`render.yaml` ينشئ خدمة واحدة على Render فيها الموقع والـAPI والـWorker، وقاعدة Postgres، بالخطط المجانية ومن غير المساس بأي خدمة أخرى. جُرّبت أوامره نفسها هنا على نسخة نظيفة مع PostgreSQL، واستهلك السيرفر نحو 210 ميجابايت. لم يُجرَّب على Render نفسه بعد.
+
+1. افتح `https://render.com/deploy?repo=https://github.com/ziadalwafa0-coder/creative-raadar/tree/claude/project-thread-vxtbxf`.
+2. اكتب في `ADMIN_CODE` كود دخول من اختيارك (12 رمزًا على الأقل) ثم Apply.
+3. ادخل بالكود، ومن «حسابك» شغّل الجمع التلقائي إن وافقت على شرطه.
+
+الخدمة المجانية تنام بعد 15 دقيقة بلا زيارات وتكمل المهام المحفوظة عند فتحها، والقاعدة المجانية تنتهي بعد 30 يومًا ([المصدر](https://render.com/docs/free)). هذا للتجربة وليس لعملاء حقيقيين.
+
 ## النشر
+
 
 1. أنشئ قاعدة Postgres، وضع رابطها في `DATABASE_URL`. الجداول تُنشأ وحدها. مع Supabase استخدم رابط Session pooler.
 2. انشر مجلد `backend` بالـDockerfile الموجود كخدمة **جديدة**، وضع `SESSION_SECRET` ثابتًا و`FRONTEND_ORIGINS` بعنوان الواجهة. مع `DATABASE_URL` يرفض السيرفر العمل لو كان `SESSION_SECRET` أقصر من 32 رمزًا. ضع `ADMIN_CODE` (12 رمزًا على الأقل) لإنشاء حساب الإدارة، و`TRUST_PROXY=true` خلف Railway حتى لا يتقاسم الزوار حد محاولات الدخول.
