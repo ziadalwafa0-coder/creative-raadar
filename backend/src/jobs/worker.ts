@@ -118,8 +118,8 @@ export class Worker {
    if(row.source_requests>maxRequests)throw new SourceError('RATE_LIMITED',`وصلت المهمة لحد ${maxRequests} طلب للمصدر، وهو سقف لحماية التكلفة`);
    const began=Date.now();const note=(outcome:string,items=0)=>guarded(q=>q.query('insert into source_attempts(job_id,marketplace,operation,target,outcome,items,ms) values($1,$2,$3,$4,$5,$6,$7)',[job.id,market,operation,target.slice(0,200),outcome,items,Date.now()-began]));
    let result:T;
-   try{result=await call();}catch(error){signal.throwIfAborted();await note(error instanceof SourceError?error.code.toLowerCase():'error');throw error;}
-   signal.throwIfAborted();const [items,empty]=size(result);await note(items?'ok':empty||'empty',items);return result;
+   try{result=await call();}catch(error){signal.throwIfAborted();o.log('warn','source request failed',{job:job.id,market,operation,code:error instanceof SourceError?error.code:'error',reason:error instanceof Error?error.message.slice(0,200):''});await note(error instanceof SourceError?error.code.toLowerCase():'error');throw error;}
+   signal.throwIfAborted();const [items,empty]=size(result);o.log('info','source request ok',{job:job.id,market,operation,items});await note(items?'ok':empty||'empty',items);return result;
   };
 
   let adapter=o.adapter;
@@ -266,7 +266,7 @@ export class Worker {
     if(!(error instanceof SourceError))o.log('error','unexpected failure',{job:job.id,error:error instanceof Error?error.stack:String(error)});
     await event('error',typed.code,typed.message);
     if(refusalCodes.has(typed.code)){
-     if(typed.code!=='CONFIG'&&!/سقف لحماية|لن نرسل/.test(typed.message))await db.query(`insert into source_state(source,marketplace,blocked_until,code,reason) values($1,$2,now()+make_interval(secs=>$3),$4,$5)
+     if(typed.code!=='CONFIG'&&typed.code!=='SWITCHED_OFF'&&!/سقف لحماية|لن نرسل/.test(typed.message))await db.query(`insert into source_state(source,marketplace,blocked_until,code,reason) values($1,$2,now()+make_interval(secs=>$3),$4,$5)
        on conflict(source,marketplace) do update set blocked_until=excluded.blocked_until,code=excluded.code,reason=excluded.reason`,[adapter.id,current,o.cooldownMs/1000,typed.code,typed.message]);
      return await finish(kept?'partial':'blocked',typed.code,typed.message);
     }

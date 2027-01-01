@@ -129,9 +129,10 @@ test('automatic collection is off until an administrator accepts and turns it on
  const call=async(method:any,url:string,who:string,payload?:any)=>{const r=await app.inject({method,url:'/api/studio'+url,payload,headers:{authorization:'Bearer '+auth.issue('session',who)}});return {code:r.statusCode,body:r.json()};};
  const go=async()=>{const pid=await project(u);const made=await call('POST',`/projects/${pid}/jobs`,u,{mode:'discovery',videos:3});const w=new Worker({db,adapter:make(),pollMs:15,probe:async()=>({status:'playable',note:''})});w.start();let j;for(let i=0;i<300&&!(j=await store.job(u,made.body.id)).finished_at;i++)await new Promise(r=>setTimeout(r,20));await w.stop();return j!;};
  try{
-  await db.query('delete from settings');assert.equal((await go()).status,'blocked');assert.equal(live.calls.length,0);
+  await db.query('delete from settings');const off=await go();assert.equal(off.status,'blocked');assert.equal(off.reason_code,'SWITCHED_OFF');assert.match(off.reason!,/حسابك/);assert.equal((await db.query(`select 1 from source_state where code='SWITCHED_OFF'`)).length,0,'the switch is not a refusal, so nothing has to cool down');
+  assert.equal((await call('GET','/status',u)).body.admin,false);assert.equal((await call('GET','/status','u_boss')).body.admin,true);assert.equal(live.calls.length,0);
   assert.equal((await call('POST','/admin/collection',u,{on:true,accept:true})).code,403);assert.equal((await call('POST','/admin/collection','u_boss',{on:true})).code,400);
-  assert.equal((await call('POST','/admin/collection','u_boss',{on:true,accept:true})).code,200);assert.equal((await call('GET','/status',u)).body.source.markets['amazon.com'].state,'ready');assert.equal((await go()).status,'completed');
+  assert.equal((await call('POST','/admin/collection','u_boss',{on:true,accept:true})).code,200);assert.equal((await call('GET','/status',u)).body.source.markets['amazon.com'].state,'ready');assert.equal((await go()).status,'completed');await call('POST',`/jobs/${off.id}/resume`,u);{const w=new Worker({db,adapter:make(),pollMs:15,probe:async()=>({status:'playable',note:''})});w.start();let j;for(let i=0;i<300&&!(j=await store.job(u,off.id)).finished_at;i++)await new Promise(r=>setTimeout(r,20));await w.stop();assert.equal(j!.status,'completed','the same search continues once collection is on');}
   const n=live.calls.length;await call('POST','/admin/collection','u_boss',{on:false});assert.equal((await go()).status,'blocked');assert.equal(live.calls.length,n);
  }finally{await app.close();}
 });

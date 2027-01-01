@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Check,ImagePlus,Search,X} from 'lucide-react';
 import {marketNames,shrinkImage,type ApiFailure,type Client,type Marketplace,type MatchLevel} from './api';
-import {card,Field,field,Notice,primary,PrivateImage,secondary} from './ui';
+import {card,CollectionOff,Field,field,Notice,primary,PrivateImage,secondary} from './ui';
 import {translateProductName,hasArabic} from '../translateProduct';
 import {suggestNames} from '../productVision';
 import {canonicalScores,visualLabels} from '../productIdentity';
@@ -63,7 +63,7 @@ export function ResearchForm({client,status,projectId,initial}:{client:Client;st
  return <form className="max-w-3xl mx-auto space-y-5" onSubmit={e=>{e.preventDefault();void submit();}}>
   <h1 className="text-xl font-bold">{projectId?'تعديل المنتج':'بحث منتج جديد'}</h1>
   {projectId&&<Notice kind="warn">تغيير المنتج يوقف البحث الجاري وينقل نتائجه للأرشيف.</Notice>}
-  {source?.state==='blocked'&&<Notice kind="warn"><strong>الجمع التلقائي من {marketNames[market]} غير متاح الآن.</strong> تقدر تنشئ المشروع وترفع صفحات أو مراجعات بنفسك.<details className="text-sm"><summary className="cursor-pointer min-h-9 flex items-center">لماذا؟</summary>{source.reason}</details></Notice>}
+  {source?.code==='SWITCHED_OFF'?<CollectionOff admin={status?.admin}/>:source?.state==='blocked'&&<Notice kind="warn"><strong>الجمع التلقائي من {marketNames[market]} غير متاح الآن.</strong> تقدر تنشئ المشروع وترفع صفحات أو مراجعات بنفسك.<details className="text-sm"><summary className="cursor-pointer min-h-9 flex items-center">لماذا؟</summary>{source.reason}</details></Notice>}
   <section className={`${card} p-4 sm:p-5 space-y-4`}>
    <h2 className={heading}>المنتج</h2>
    <div className="grid sm:grid-cols-[minmax(0,13rem)_1fr] gap-4">

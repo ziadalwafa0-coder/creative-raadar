@@ -34,7 +34,7 @@ export interface SourceAdapter {
 export const isAsin=(v:unknown):v is string=>typeof v==='string'&&/^[A-Z0-9]{10}$/.test(v);
 export const productUrl=(asin:string,market:Marketplace)=>`https://${markets[market].host}/dp/${asin}`;
 /** Codes that mean "stop, do not try again on your own". */
-export const refusalCodes=new Set(['BLOCKED','CAPTCHA','LOGIN_WALL','RATE_LIMITED','CONFIG','ROBOTS']);
+export const refusalCodes=new Set(['BLOCKED','CAPTCHA','LOGIN_WALL','RATE_LIMITED','CONFIG','SWITCHED_OFF','ROBOTS']);
 
 /**
  * Direct Amazon access. Amazon offers no official API for customer review photos or videos, and its robots.txt
@@ -42,8 +42,11 @@ export const refusalCodes=new Set(['BLOCKED','CAPTCHA','LOGIN_WALL','RATE_LIMITE
  */
 export class DirectAmazonAdapter implements SourceAdapter {
  readonly id='amazon-direct';readonly label='Amazon مباشر';
- status():SourceStatus{return {state:'blocked',code:'CONFIG',reason:'لا يوجد مصدر مصرح به متصل. أمازون لا توفر API رسميًا لصور وفيديوهات العملاء، وتمنع القراءة الآلية لصفحاتها. البديل المتاح الآن: استيراد مراجعات أو روابط لديك حق استخدامها.'};}
- private refuse():never{throw new SourceError('CONFIG',this.status().reason!);}
+ /** With switchedOff, an administrator can turn collection on, so the message says that instead. */
+ constructor(private readonly switchedOff=false){}
+ status():SourceStatus{if(this.switchedOff)return {state:'blocked',code:'SWITCHED_OFF',reason:'الجمع التلقائي من أمازون مطفأ على هذا الموقع، فلم نرسل أي طلب لأمازون. يشغّله مدير الموقع من صفحة «حسابك».'};
+  return {state:'blocked',code:'CONFIG',reason:'لا يوجد مصدر مصرح به متصل. أمازون لا توفر API رسميًا لصور وفيديوهات العملاء، وتمنع القراءة الآلية لصفحاتها. البديل المتاح الآن: استيراد مراجعات أو روابط لديك حق استخدامها.'};}
+ private refuse():never{const s=this.status();throw new SourceError(s.code as 'CONFIG',s.reason!);}
  async search():Promise<never>{return this.refuse();}
  async product():Promise<never>{return this.refuse();}
  async reviews():Promise<never>{return this.refuse();}
@@ -149,7 +152,7 @@ const isHttps=(v:unknown)=>{try{const u=new URL(String(v));return u.protocol==='
 
 /** Automatic reading of public Amazon pages, off until an administrator turns it on. Turning it off also stops jobs at their next request. */
 export class SwitchedAdapter implements SourceAdapter {
- private on=false;private readonly off=new DirectAmazonAdapter();
+ private on=false;private readonly off=new DirectAmazonAdapter(true);
  constructor(private readonly live:SourceAdapter){}
  private get now():SourceAdapter{return this.on?this.live:this.off;}
  get id(){return this.now.id;}get label(){return this.now.label;}

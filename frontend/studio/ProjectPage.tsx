@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Archive,Check,Download,ExternalLink,HelpCircle,Pause,Pencil,RotateCw,Search,SlidersHorizontal,Square,Star,X} from 'lucide-react';
 import {isActive,marketNames,save,thumb,type ApiFailure,type Client,type Job,type Media,type Product} from './api';
-import {card,date,Empty,field,Loading,MatchBadge,Notice,primary,PrivateImage,secondary,StatusBadge} from './ui';
+import {card,CollectionOff,date,Empty,field,Loading,MatchBadge,Notice,primary,PrivateImage,secondary,StatusBadge} from './ui';
 import {ReviewPlayer} from '../ReviewPlayer';
 import {ResearchForm} from './ResearchForm';
 import {AdsTab} from './AdsTab';
@@ -27,14 +27,14 @@ export function ProjectPage({client,id,tab,status}:{client:Client;id:string;tab:
   {error&&<Notice kind="error">{error}</Notice>}
   {project.archived_at&&<DeleteProject client={client} id={id} name={project.name}/>}
   <nav aria-label="أقسام المشروع" className="flex gap-1 overflow-x-auto border-b border-[#d3ddd8]">{tabs.map(([k,t])=><a key={k} href={`#/project/${id}/${k}`} aria-current={tab===k?'page':undefined} onClick={()=>setJobId('')} className={`px-3 min-h-11 inline-flex items-center whitespace-nowrap border-b-2 -mb-px ${tab===k?'border-[#1f6f66] text-[#1f6f66] font-bold':'border-transparent text-[#52635c]'}`}>{t}</a>)}</nav>
-  {tab==='results'&&(shown?<JobView key={shown.id} client={client} first={shown} jobs={current} onSelect={setJobId} onChange={load} readOnly={shown.generation!==project.generation} projectId={id}/>
+  {tab==='results'&&(shown?<JobView key={shown.id} status={status} client={client} first={shown} jobs={current} onSelect={setJobId} onChange={load} readOnly={shown.generation!==project.generation} projectId={id}/>
    :<div className={card}><Empty title="لا توجد مهمة لهذا المنتج بعد"><button className={`${primary} mt-3`} onClick={()=>setEditing(true)}>راجع المنتج وابدأ</button></Empty><ImportPanel client={client} projectId={id} onDone={load}/></div>)}
   {tab==='ads'&&<AdsTab client={client} id={id}/>}{tab==='insights'&&<Insights client={client} id={id}/>}{tab==='factory'&&<Factory client={client} id={id}/>}{tab==='experiments'&&<Experiments client={client} id={id}/>}
   {tab==='archive'&&<section className="space-y-3"><p className="text-[#52635c]">بحثات نسخ سابقة من المنتج. محفوظة للاطلاع ولا تدخل في التحليل الحالي.</p>{old.length?<ul className={`${card} divide-y divide-[#e8eeeb]`}>{old.map(j=><li key={j.id}><button className="w-full text-right flex flex-wrap items-center gap-3 p-4 hover:bg-[#f7faf8]" onClick={()=>{setJobId(j.id);location.hash=`#/project/${id}/results`;}}><span className="flex-1 font-medium">{data.history.find((h:any)=>h.generation===j.generation)?.profile.name||'منتج سابق'}</span><span className="text-sm text-[#52635c]">{date(j.created_at)}</span><StatusBadge status={j.status}/></button></li>)}</ul>:<div className={card}><Empty title="لا يوجد أرشيف"/></div>}</section>}
  </div>;
 }
 
-function JobView({client,first,jobs,onSelect,onChange,readOnly,projectId}:{client:Client;first:Job;jobs:Job[];onSelect:(id:string)=>void;onChange:()=>void;readOnly:boolean;projectId:string}){
+function JobView({status,client,first,jobs,onSelect,onChange,readOnly,projectId}:{status:any;client:Client;first:Job;jobs:Job[];onSelect:(id:string)=>void;onChange:()=>void;readOnly:boolean;projectId:string}){
  const [job,setJob]=useState(first);const [events,setEvents]=useState<any[]>([]);const [products,setProducts]=useState<Product[]>([]);const [media,setMedia]=useState<Media[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false);const after=useRef(0);const [ready,setReady]=useState(false);
  const refresh=useCallback(async()=>{
   const [state,results]=await Promise.all([client.get(`/jobs/${first.id}?after=${after.current}`),client.get(`/jobs/${first.id}/results`)]);
@@ -63,16 +63,22 @@ function JobView({client,first,jobs,onSelect,onChange,readOnly,projectId}:{clien
  const exhausted=['SOURCE_EXHAUSTED','NO_MEDIA','NO_RESULTS','NO_MATCH'].includes(job.reason_code||'');
  const dropped=[[p.unclassified,'فيديو غير مثبت أنه من عميل'],[p.duplicates,'مكرر'],[p.rejectedProducts,'منتج غير مطابق'],[p.invalid,'ملف لا يعمل']].filter(([n])=>n);
  const confirm=waiting.length>0&&<section id="confirm" className="space-y-3 scroll-mt-20"><h2 className="text-lg font-bold">منتجات تحتاج تأكيدك</h2><p className="text-[#52635c]">لم نجمع منها شيئًا. أكد المنتج الصحيح لنجمع مراجعاته.</p><ul className="space-y-3">{waiting.slice(0,12).map(x=><ProductRow key={x.id} p={x} action={!readOnly&&<button className={primary} disabled={busy} onClick={()=>act(`/jobs/${job.id}/products/${x.id}/confirm`)}>هذا هو المنتج</button>}/>)}</ul></section>;
+ // Searches stored before the switch had its own code said CONFIG; on a site with a switch that meant the same thing.
+ const collection=Object.values(status?.source?.markets||{})[0] as {state:string;code?:string}|undefined;
+ const off=job.status==='blocked'&&(job.reason_code==='SWITCHED_OFF'||(job.reason_code==='CONFIG'&&(collection?.code==='SWITCHED_OFF'||collection?.state==='ready')));
+ const refused=job.status==='blocked'&&!off&&job.reason_code!=='CONFIG';
  return <div className="space-y-5">
   <section className={`${card} p-4 space-y-3`}>
    <div className="flex flex-wrap gap-x-8 gap-y-3" aria-live="polite">{goals.map(([label,have,want])=><div key={label} className="flex-1 min-w-40"><p><strong className="text-2xl tabular-nums">{have}{want?` من ${want}`:''}</strong> <span className="text-[#52635c]">{label}</span></p>{want>0&&<div role="progressbar" aria-label={label} aria-valuenow={have} aria-valuemin={0} aria-valuemax={want} className="h-2 mt-1.5 rounded-full bg-[#dfe7e3] overflow-hidden"><div className="h-full rounded-full bg-[#1f6f66] transition-[width] motion-reduce:transition-none" style={{width:`${Math.min(100,have/want*100)}%`}}/></div>}</div>)}</div>
-   <div className="flex flex-wrap items-center gap-2"><StatusBadge status={job.status} cancelling={job.cancelling}/>
+   <div className="flex flex-wrap items-center gap-2"><StatusBadge status={job.status} cancelling={job.cancelling} label={off?'لم يبدأ':refused?'المصدر رفض':undefined}/>
     {active?<span className="text-[#52635c] flex-1 min-w-48">{p.current?<>يفحص <span dir="auto">{p.current}</span>. </>:null}تقدر تقفل الصفحة.</span>:<span className="text-sm text-[#52635c] flex-1 min-w-48">{imported?'استيراد':job.mode==='exact'?'هذا المنتج فقط':job.markets.map(m=>marketNames[m]).join('، ')}، {date(job.created_at)}</span>}
     {active&&!job.cancelling&&<button className={secondary} disabled={busy} onClick={()=>act(`/jobs/${job.id}/pause`)}><Pause aria-hidden className="size-4"/>إيقاف مؤقت</button>}
     {active&&!job.cancelling&&<button className={secondary} disabled={busy} onClick={()=>act(`/jobs/${job.id}/cancel`)}><Square aria-hidden className="size-4"/>إلغاء</button>}
     {!active&&!readOnly&&job.status!=='completed'&&!exhausted&&<button className={secondary} disabled={busy} onClick={()=>act(`/jobs/${job.id}/resume`)}><RotateCw aria-hidden className="size-4"/>استكمال</button>}
     {!active&&!readOnly&&job.mode==='discovery'&&media.length>0&&<button className={secondary} disabled={busy} onClick={()=>void more()}><Search aria-hidden className="size-4"/>ابحث عن نتائج جديدة</button>}</div>
-   {job.reason&&(['failed','blocked'].includes(job.status)||!usable.length?<Notice kind={['failed','blocked'].includes(job.status)?'error':'warn'}>{job.reason}</Notice>:!exhausted&&<p>{job.reason}</p>)}
+   {off?collection?.state==='ready'?<Notice>الجمع التلقائي يعمل الآن. اضغط «استكمال» ليبدأ البحث.</Notice>:<CollectionOff admin={status?.admin}/>
+   :refused?<Notice kind="error"><strong>أمازون لم يسمح بالقراءة، فتوقفنا.</strong> {(job.reason||'').replace(/[.]?$/,'.')} لن نتجاوز المنع. {job.mode==='discovery'&&job.markets.length>1?'اضغط «استكمال» ليكمل البحث في باقي المتاجر؛ المتجر الذي رفض يُترك نصف ساعة.':'تقدر تجرب «استكمال» بعد نصف ساعة، أو تختار متجرًا آخر.'}</Notice>
+   :job.reason&&(['failed','blocked'].includes(job.status)||!usable.length?<Notice kind={['failed','blocked'].includes(job.status)?'error':'warn'}>{job.reason}</Notice>:!exhausted&&<p>{job.reason}</p>)}
    {exhausted&&usable.length>0&&<p className="text-[#52635c]">لم نجد ميديا مثبتة أكثر في المنتجات المقبولة، فتركنا الباقي فارغًا.</p>}
    {error&&<Notice kind="error">{error}</Notice>}
    {waiting.length>0&&usable.length>0&&<a href="#confirm" className="inline-flex items-center min-h-11 underline text-[#1f6f66]" onClick={e=>{e.preventDefault();document.getElementById('confirm')?.scrollIntoView({behavior:'smooth'});}}>{waiting.length} منتج يحتاج تأكيدك</a>}
@@ -81,7 +87,7 @@ function JobView({client,first,jobs,onSelect,onChange,readOnly,projectId}:{clien
     {jobs.length>1&&<label className="flex items-center gap-2">مهمة أخرى لنفس المنتج<select className={`${field} max-w-64`} value={first.id} onChange={e=>onSelect(e.target.value)}>{jobs.map(j=><option key={j.id} value={j.id}>{date(j.created_at)}، {j.mode==='import'?'استيراد':'بحث'}</option>)}</select></label>}
     {events.length>0&&<ul className="space-y-1.5">{events.map(e=><li key={e.id}><span className="text-[#52635c]">{date(e.at)}</span> {e.message}</li>)}</ul>}</div></details>
   </section>
-  {!readOnly&&!active&&(job.status==='blocked'||imported)&&<ImportPanel client={client} projectId={projectId} open={job.status==='blocked'} onDone={()=>{onSelect('');onChange();}}/>}
+  {!readOnly&&!active&&(job.status==='blocked'||imported)&&<ImportPanel client={client} projectId={projectId} open={job.status==='blocked'&&!off} onDone={()=>{onSelect('');onChange();}}/>}
   {!usable.length&&confirm}
   {media.length>0&&<section aria-label="ميديا العملاء" className="space-y-3">
    <div className="flex items-center gap-2"><div role="group" aria-label="درجة التطابق" className="flex gap-2 overflow-x-auto flex-1 min-w-0 py-0.5">{levels.map(([k,t,n])=><button key={k} aria-pressed={filters.match===k} className={`min-h-11 px-3.5 rounded-lg border whitespace-nowrap ${filters.match===k?'border-[#1f6f66] bg-[#1f6f66] text-white':'border-[#cfd9d4] bg-white'}`} onClick={()=>{setFilters({...filters,match:k});setLimit(12);}}>{t} <span className="tabular-nums">{n}</span></button>)}</div>

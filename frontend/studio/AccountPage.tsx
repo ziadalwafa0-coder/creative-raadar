@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {type Client} from './api';
 import {card,CopyButton,date,Field,field,Loading,Notice,primary,secondary} from './ui';
 
@@ -46,8 +46,9 @@ function Admin({client,me}:{client:Client;me:string}){
 }
 
 function Collection({on,busy,set}:{on:boolean;busy:boolean;set:(on:boolean)=>void}){
- const [agree,setAgree]=useState(false);
- return <section className={`${card} p-4 sm:p-5 space-y-3`}><h2 className="text-lg font-bold">الجمع التلقائي من أمازون: {on?'يعمل':'متوقف'}</h2>
+ const [agree,setAgree]=useState(false);const box=useRef<HTMLElement>(null);
+ useEffect(()=>{if(location.hash.endsWith('/collection'))box.current?.scrollIntoView({block:'center'});},[]);
+ return <section ref={box} className={`${card} p-4 sm:p-5 space-y-3`}><h2 className="text-lg font-bold">الجمع التلقائي من أمازون: {on?'يعمل':'متوقف'}</h2>
   {on?<><p>السيرفر يبحث ويقرأ صفحات المنتجات العامة وحده. لو رفض أمازون الطلب تتوقف المهمة ويظهر السبب.</p><button className={secondary} disabled={busy} onClick={()=>{setAgree(false);set(false);}}>أوقف الجمع التلقائي</button></>
   :<><p>عند التشغيل يقرأ السيرفر صفحات أمازون العامة ببطء وباسمه الحقيقي، ويلتزم بـrobots.txt، ويتوقف عند أول رفض.</p><label className="flex gap-3 items-start"><input type="checkbox" className="mt-1.5 size-4" checked={agree} onChange={e=>setAgree(e.target.checked)}/>أعرف أن شروط أمازون تقيّد الأدوات الآلية، وأتحمل مسؤولية التشغيل</label><button className={primary} disabled={busy||!agree} onClick={()=>set(true)}>شغّل الجمع التلقائي</button></>}</section>;
 }

@@ -106,6 +106,14 @@ test('several marketplaces: the same review or file is counted once, and a secon
  web.pages['amazon.ca/s?k=Night+Guard']=searchPage([[B,'Dental Night Guard'],[asinOf(3),'Dental Night Guard Slim']]);web.pages['amazon.ca/dp/'+asinOf(3)]=productPage(asinOf(3),'Dental Night Guard Slim',carousel([customer(asinOf(3),1),customer(asinOf(3),5)]));
  const before=web.opened().length;const more=await finish(s,await begin(s,'discovery',30,{...input,skipSeen:true}),quick(web));assert.deepEqual((await media(more.id)).map(m=>m.review_id),[rid(5)]);assert(!web.opened().slice(before).some(u=>u.endsWith('/dp/'+A)||u.endsWith('/dp/'+B)),'known products are not opened again');
 });
+test('a store that refused is left alone when the search is continued, and the other chosen stores are searched',async()=>{
+ const web=new Web({...shop('amazon.co.uk',A,[1,2]),'amazon.com/s?k=Night+Guard':{status:503}});const s=await setup('Night Guard','amazon.com');const logged:any[]=[];
+ const make=()=>quick(web,{cooldownMs:60000,log:(level,event,data)=>logged.push({level,event,...data})});
+ const first=await finish(s,await begin(s,'discovery',2,{markets:['amazon.com',uk],matchLevel:'similar'}),make());assert.equal(first.status,'blocked');assert.match(first.reason!,/503/);assert.deepEqual(web.opened(),['com/s']);
+ assert(logged.some(l=>l.event==='source request failed'&&l.market==='amazon.com'&&l.operation==='search'&&/503/.test(l.reason)),'the log says who refused and how');
+ await store.resume(s.user,first.id);const end=await finish(s,first,make());assert.equal(end.status,'completed');assert.equal(web.opened().filter(u=>u.startsWith('com/')).length,1,'not asked again');
+ await db.query(`delete from source_state where source='amazon-pages'`);
+});
 test('match levels: exact needs explicit proof, near excludes look-alikes, similar includes them with their real class',async()=>{
  const web=new Web({...shop('amazon.co.uk',A,[1]),'amazon.co.uk/s?k=Night+Guard':searchPage([[A,'White Night Guard'],[B,'Blue Night Guard'],[asinOf(3),'Boxing Mouth Guard'],[asinOf(4),'Shoe Rack']]),['amazon.co.uk/dp/'+A]:productPage(A,'White Night Guard',carousel([customer(A,1)])),['amazon.co.uk/dp/'+B]:productPage(B,'Blue Night Guard',carousel([customer(B,2)]))});
  const count=async(matchLevel:string,color='white')=>{const s=await setup('Night Guard');const input={name:'Night Guard',marketplace:uk,attributes:{color}};await store.setProduct(s.user,s.project.id,input,interpretInput(input));const e=await finish(s,await begin(s,'discovery',9,{matchLevel}),quick(web));return (await media(e.id)).map(m=>m.match_class).sort();};

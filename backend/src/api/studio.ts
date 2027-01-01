@@ -40,7 +40,8 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  const user=(req:FastifyRequest)=>(req as any).user as string;const param=(req:FastifyRequest,name='id')=>id((req.params as any)[name]);
  const publicJob=(j:Job)=>{const {lease_token,input,user_id,...rest}=j as any;return {...rest,lease_owner:undefined,markets:input?.markets?.length?input.markets:[j.marketplace],match_level:input?.matchLevel||'near',skip_seen:input?.skipSeen===true,cancelling:Boolean(j.cancel_requested&&!j.finished_at)};};
 
- app.get('/status',async()=>{await adapter.refresh?.(db);return {
+ app.get('/status',async req=>{await adapter.refresh?.(db);const [me]=await db.query('select role from users where id=$1',[user(req)]);return {
+  admin:me?.role==='admin',
   database:db.kind,durable:db.durable,worker:await workersAlive(db)>0,source:{id:adapter.id,label:adapter.label,markets:Object.fromEntries(Object.keys(markets).map(m=>[m,adapter.status(m as Marketplace)]))}};});
  app.get('/dashboard',async req=>{
   const jobs=await db.query(`select j.*,p.name as project_name from jobs j join projects p on p.id=j.project_id where j.user_id=$1 order by (j.finished_at is null) desc,j.updated_at desc limit 20`,[user(req)]);
