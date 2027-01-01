@@ -216,9 +216,11 @@ export class Worker {
    await collect();
    // Every marketplace is searched one page at a time before collecting, so the best matches come first wherever they are.
    const state=job.checkpoint.markets||={[job.marketplace]:{page:job.checkpoint.page||0,done:Boolean(job.checkpoint.searchDone)}};
+   // A store that has refused before is asked last, so its refusal cannot keep ending the job before the others are tried.
+   const reluctant=new Set((await db.query('select marketplace from source_state where source=$1',[adapter.id])).map(r=>r.marketplace as Marketplace));
    while(!job.checkpoint.searchDone&&(await wants()).any){
     const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);if(n>=maxProducts)break;
-    const waitingMarkets=open.filter(m=>!state[m]?.done);if(!waitingMarkets.length)break;const round=Math.min(...waitingMarkets.map(m=>state[m]?.page||0))+1;
+    const waitingMarkets=open.filter(m=>!state[m]?.done).sort((a,b)=>Number(reluctant.has(a))-Number(reluctant.has(b)));if(!waitingMarkets.length)break;const round=Math.min(...waitingMarkets.map(m=>state[m]?.page||0))+1;
     for(const market of waitingMarkets.filter(m=>(state[m]?.page||0)<round)){
      current=market;await stage('searching');await progress({current:null,searchPage:round,market});
      const phrases=searchPhrases(profile.searchQuery,profile.family,market).slice(0,level==='exact'?1:undefined);const was=state[market];const which=was?.phrase??0,at=(was?.at??was?.page??0)+1;const phrase=phrases[which];
