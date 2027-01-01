@@ -64,6 +64,11 @@ export const themes:Theme[]=[
  {id:'instructions',label:'وضوح التعليمات',pos:/\b(?:clear|good|easy) instructions\b|(?:تعليمات واضحه|الكتالوج واضح)/i,neg:/\b(?:no|bad|poor|confusing|unclear|terrible|useless) (?:instructions|manual)|instructions (?:are|were) (?:\w+ )?(?:bad|confusing|unclear|terrible|useless|poor)\b|(?:مفيش (?:تعليمات|كتالوج))/i,
   desire:'شرح واضح',persona:'أي مشتري لأول مرة',problem:'مش فاهم يستخدمه إزاي',promise:'',objection:'مش هعرف أستخدمه',hooks:[],visual:'',check:'',operational:true},
 ];
+/** Where the general reading misleads for one kind of product: "loud" in a night guard review is the grinding, not the guard. */
+const familyThemes:Record<string,Record<string,Partial<Theme>>>={night_guard:{noise:{label:'صوت الجز أثناء النوم',
+ desire:'ليلة هادية من غير صوت جز',persona:'حد بيجز على أسنانه وهو نايم، أو اللي نايم جنبه',problem:'صوت الجز بيصحّي اللي نايم جنبه',promise:'شوف {p} بيقف بين الأسنان إزاي',objection:'مش هيفرق في صوت الجز',
+ hooks:['هو نايم.. وهي لأ','اللي نايم جنبك بيسمع إيه كل ليلة؟','الصوت ده مش من المنتج، ده من الجز'],visual:'لقطة شخص نايم وآخر صاحي بجانبه، ثم المنتج في اليد من قريب',check:'لا تَعِد بعلاج الجز أو إيقافه؛ اعرض المنتج وطريقة لبسه فقط'}}};
+export const themesFor=(family?:string|null):Theme[]=>{const own=family?familyThemes[family]:undefined;return own?themes.map(t=>own[t.id]?{...t,...own[t.id]}:t):themes;};
 /** Where and for whom it is used, as buyers describe it. */
 export const situations:[string,string,RegExp][]=[
  ['small_home','شقة أو مساحة صغيرة',/\b(?:small|tiny|studio) (?:apartment|space|room|closet|home|bathroom)|\bdorm\b|(?:شقه صغيره|اوضه صغيره|مساحه صغيره)/i],

@@ -108,7 +108,8 @@ export class Worker {
   const finish=async(status:JobStatus,code:string|null,reason:string|null)=>{
    await progress({current:null});
    await guarded(q=>q.query(`update jobs set status=$2,reason_code=$3,reason=$4,finished_at=now(),cancel_requested=null,${release} where id=$1`,[job.id,status,code,reason]));
-   o.log('info','job finished',{job:job.id,status,code});
+   const [{withText}]=await db.query(`select count(*)::int as "withText" from reviews where job_id=$1 and coalesce(body,'')<>''`,[job.id]);const {videos,playable,products,inspected,reviews}=job.progress as any;
+   o.log('info','job finished',{job:job.id,status,code,videos,playable,products,inspected,reviews,withText});
   };
   /** Counted before the call, so a crash can only over-count paid requests. */
   const request=async<T>(operation:string,market:Marketplace,target:string,call:()=>Promise<T>,size:(value:T)=>[number,string?]=()=>[1]):Promise<T>=>{
@@ -354,7 +355,7 @@ export class Worker {
  private async analyze(job:Job,profile:ProductProfile,guarded:<T>(w:(q:Queryable)=>Promise<T>)=>Promise<T>){
   const reviews=await this.o.db.query('select asin,review_id,rating,title,body,source_url from reviews where job_id=$1 order by review_id',[job.id]);
   const media=await this.o.db.query(`select id,kind,title,asin,review_id,source_url,tags from media_references where job_id=$1 and playback_status<>'invalid'`,[job.id]);
-  const insights=mineReviews(reviews,media);const angles=buildAngles(profile,insights);
+  const insights=mineReviews(reviews,media,profile.family);const angles=buildAngles(profile,insights);
   await guarded(async q=>{
    await q.query('delete from review_insights where job_id=$1',[job.id]);
    for(const i of insights)await q.query('insert into review_insights(id,job_id,user_id,project_id,kind,theme,label,basis,mentions,evidence) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[randomUUID(),job.id,job.user_id,job.project_id,i.kind,i.theme,i.label,i.basis,i.mentions,JSON.stringify(i.evidence)]);

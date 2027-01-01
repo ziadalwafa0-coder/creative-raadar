@@ -1,5 +1,5 @@
 import type {ProductProfile} from '../product/profile.ts';
-import {themes,type Theme} from './themes.ts';
+import {themesFor,type Theme} from './themes.ts';
 import type {Evidence,Insight} from './mine.ts';
 
 export interface Angle {
@@ -32,5 +32,5 @@ export function buildAngles(profile:ProductProfile,insights:Insight[]):Angle[] {
    inference:(type==='benefit'?`${b} مشترٍ ذكروا «${t.label}» كميزة${p?` مقابل ${p} اشتكوا منها`:''}، فالأقرب أنها سبب شراء يستحق الإظهار.`:`${p} مشترٍ اشتكوا من «${t.label}»${b?` مقابل ${b} مدحوها`:''}، فالأقرب أن من يفكر في الشراء قلق منها.`)+thin,
    hypothesis:`إعلان يبدأ بـ«${hooks[0]}» ويعرض ${t.visual.split('،')[0]} سيحقق نسبة مشاهدة أول 3 ثوانٍ وCTR أعلى من إعلانك الحالي لنفس الجمهور. لو لم يتفوق بعد وصول النسختين لنفس عدد المشاهدات، فالزاوية ضعيفة.`}];
  };
- return themes.flatMap(make).sort((a,b)=>b.mentions.pain+b.mentions.benefit-a.mentions.pain-a.mentions.benefit).slice(0,8);
+ return themesFor(profile.family).flatMap(make).sort((a,b)=>b.mentions.pain+b.mentions.benefit-a.mentions.pain-a.mentions.benefit).slice(0,8);
 }
