@@ -4,10 +4,11 @@ import {isActive,marketNames,save,thumb,type ApiFailure,type Client,type Job,typ
 import {card,date,Empty,field,Loading,MatchBadge,Notice,primary,PrivateImage,secondary,StatusBadge} from './ui';
 import {ReviewPlayer} from '../ReviewPlayer';
 import {ResearchForm} from './ResearchForm';
+import {AdsTab} from './AdsTab';
 import {ImportPanel} from './ImportPanel';
 import {Insights,Factory,Experiments} from './Workspace';
 
-const tabs=[['results','النتائج'],['insights','تحليل المراجعات'],['factory','Creative Factory'],['experiments','التجارب'],['archive','الأرشيف']] as const;
+const tabs=[['results','النتائج'],['insights','تحليل المراجعات'],['ads','الإعلانات'],['factory','Creative Factory'],['experiments','التجارب'],['archive','الأرشيف']] as const;
 export function ProjectPage({client,id,tab,status}:{client:Client;id:string;tab:string;status:any}){
  const [data,setData]=useState<any>(null);const [error,setError]=useState('');const [editing,setEditing]=useState(false);const [jobId,setJobId]=useState('');
  const load=useCallback(()=>client.get(`/projects/${id}`).then(d=>{setData(d);setError('');}).catch(e=>setError(e.message)),[client,id]);
@@ -28,7 +29,7 @@ export function ProjectPage({client,id,tab,status}:{client:Client;id:string;tab:
   <nav aria-label="أقسام المشروع" className="flex gap-1 overflow-x-auto border-b border-[#d3ddd8]">{tabs.map(([k,t])=><a key={k} href={`#/project/${id}/${k}`} aria-current={tab===k?'page':undefined} onClick={()=>setJobId('')} className={`px-3 min-h-11 inline-flex items-center whitespace-nowrap border-b-2 -mb-px ${tab===k?'border-[#1f6f66] text-[#1f6f66] font-bold':'border-transparent text-[#52635c]'}`}>{t}</a>)}</nav>
   {tab==='results'&&(shown?<JobView key={shown.id} client={client} first={shown} jobs={current} onSelect={setJobId} onChange={load} readOnly={shown.generation!==project.generation} projectId={id}/>
    :<div className={card}><Empty title="لا توجد مهمة لهذا المنتج بعد"><button className={`${primary} mt-3`} onClick={()=>setEditing(true)}>راجع المنتج وابدأ</button></Empty><ImportPanel client={client} projectId={id} onDone={load}/></div>)}
-  {tab==='insights'&&<Insights client={client} id={id}/>}{tab==='factory'&&<Factory client={client} id={id}/>}{tab==='experiments'&&<Experiments client={client} id={id}/>}
+  {tab==='ads'&&<AdsTab client={client} id={id}/>}{tab==='insights'&&<Insights client={client} id={id}/>}{tab==='factory'&&<Factory client={client} id={id}/>}{tab==='experiments'&&<Experiments client={client} id={id}/>}
   {tab==='archive'&&<section className="space-y-3"><p className="text-[#52635c]">بحثات نسخ سابقة من المنتج. محفوظة للاطلاع ولا تدخل في التحليل الحالي.</p>{old.length?<ul className={`${card} divide-y divide-[#e8eeeb]`}>{old.map(j=><li key={j.id}><button className="w-full text-right flex flex-wrap items-center gap-3 p-4 hover:bg-[#f7faf8]" onClick={()=>{setJobId(j.id);location.hash=`#/project/${id}/results`;}}><span className="flex-1 font-medium">{data.history.find((h:any)=>h.generation===j.generation)?.profile.name||'منتج سابق'}</span><span className="text-sm text-[#52635c]">{date(j.created_at)}</span><StatusBadge status={j.status}/></button></li>)}</ul>:<div className={card}><Empty title="لا يوجد أرشيف"/></div>}</section>}
  </div>;
 }

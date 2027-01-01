@@ -19,7 +19,7 @@ function Scene({scene,art,props,first}:{scene:Timed;art:Art;props:AdProps;first:
   {line.length>0&&<div style={{position:'absolute',top:art==='cta'?1085:1130,left:60,right:60,display:'flex',justifyContent:'center'}}><div style={{background:'rgba(10,11,38,.9)',borderRadius:28,padding:'6px 36px 16px',fontSize:62,fontWeight:700,color:'#fff',textAlign:'center',lineHeight:1.35}}>
    {line.map((w,i)=><span key={i} style={{color:f>=w.from?amber:'#fff'}}>{i?' ':''}{w.text}</span>)}</div></div>}
   {art==='cta'&&props.disclaimer&&<div style={{position:'absolute',top:1198,left:60,right:60,textAlign:'center',fontSize:36,fontWeight:600,color:ink}}>{props.disclaimer}</div>}
-  {props.placeholder&&(art==='product'||art==='cta')&&<div style={{position:'absolute',top:1000,left:60,background:ink,color:ivory,fontSize:34,fontWeight:600,padding:'2px 24px 8px',borderRadius:20}}>رسم مؤقت مكان صورة المنتج</div>}
+  {props.placeholder&&(art==='product'||art==='cta')&&<div style={{position:'absolute',top:1000,left:60,background:ink,color:ivory,fontSize:34,fontWeight:600,padding:'2px 24px 8px',borderRadius:20}}>{props.image?"مسودة: صورة المنتج في انتظار التأكيد":"رسم مؤقت مكان صورة المنتج"}</div>}
  </AbsoluteFill>;
 }
 export const fontCss=()=>(['arabic','latin'] as const).flatMap(set=>[600,700,800].map(w=>`@font-face{font-family:Baloo;font-weight:${w};src:url(${staticFile(`baloo-${set}-${w}.woff2`)}) format('woff2');${set==='latin'?'unicode-range:U+0000-00FF,U+2000-206F;':'unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFC;'}}`)).join('');

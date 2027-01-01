@@ -16,7 +16,7 @@ function Picture({cut,entry}:{cut:Cut;entry:boolean}){
   <OffthreadVideo muted src={staticFile(cut.file)} startFrom={cut.startFrom} style={{width:'100%',height:'100%',objectFit:'cover'}}/></AbsoluteFill>;
 }
 function Missing({scene}:{scene:Timed}){
- return <AbsoluteFill style={{background:'#1b1c22',alignItems:'center',justifyContent:'center'}}><div style={{width:800,border:`8px dashed ${amber}`,borderRadius:40,padding:'50px 50px 60px',textAlign:'center',color:ivory,fontSize:60,fontWeight:700,lineHeight:1.4}}><div style={{fontSize:42,color:amber}}>لقطة ناقصة</div>{scene.film||scene.visual}</div></AbsoluteFill>;
+ return <AbsoluteFill style={{background:'#1b1c22',alignItems:'center',paddingTop:470}}><div style={{width:800,border:`8px dashed ${amber}`,borderRadius:40,padding:'50px 50px 60px',textAlign:'center',color:ivory,fontSize:60,fontWeight:700,lineHeight:1.4}}><div style={{fontSize:42,color:amber}}>لقطة ناقصة</div>{scene.film||scene.visual}</div></AbsoluteFill>;
 }
 /** Three words at most on screen; the one being said jumps and takes the colour. */
 function Captions({scene,low}:{scene:Timed;low?:boolean}){

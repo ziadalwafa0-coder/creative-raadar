@@ -1,0 +1,8 @@
+node_modules
+ads/node_modules
+ads/out
+ads/public
+ads/voices
+ads/products
+.git
+.env*

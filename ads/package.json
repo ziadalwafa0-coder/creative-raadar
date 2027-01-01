@@ -7,7 +7,8 @@
     "test": "tsx --test test/*.test.ts",
     "ads": "tsx scripts/render.ts",
     "shortlist": "tsx scripts/shortlist.ts",
-    "studio": "remotion studio src/index.ts"
+    "studio": "remotion studio src/index.ts",
+    "worker": "tsx scripts/worker.ts"
   },
   "dependencies": {
     "@fontsource/baloo-bhaijaan-2": "^5.2.0",

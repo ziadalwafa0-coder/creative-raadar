@@ -1,3 +1,4 @@
+import {adTables} from '../ads/migration.ts';
 const baseline=[
 `create table if not exists users(id text primary key, created_at timestamptz not null default now())`,
 `create table if not exists revoked_sessions(token_hash text primary key, expires_at timestamptz not null)`,
@@ -106,4 +107,5 @@ const ownership=[
 export const migrations:{id:number;name:string;statements:string[]}[]=[
  {id:1,name:'baseline',statements:baseline},{id:2,name:'accounts',statements:accounts},{id:3,name:'ownership',statements:ownership},
  {id:4,name:'settings',statements:[`create table settings(key text primary key, value jsonb not null, updated_at timestamptz not null default now())`,`alter table settings enable row level security`]},
+ {id:5,name:'ads',statements:adTables},
 ];

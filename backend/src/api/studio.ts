@@ -14,6 +14,8 @@ import {safeMediaUrl} from '../utils.ts';
 import type {createAuth} from '../auth.ts';
 import {usage,workersAlive} from '../accounts.ts';
 import {adminRoutes} from './admin.ts';
+import {adFiles,adRoutes,removeFiles} from '../ads/routes.ts';
+import type {Storage} from '../ads/storage.ts';
 
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const bad=(message:string)=>new ApiError(400,message);
@@ -22,7 +24,7 @@ const str=(v:unknown,max:number,label:string,min=0)=>{const s=typeof v==='string
 const byMatch=(t='')=>`case ${t}match_class when 'exact' then 0 when 'close' then 1 when 'unverified' then 2 when 'related' then 3 else 4 end,${t}match_score desc`;
 export const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
-export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth:ReturnType<typeof createAuth>;adapter:SourceAdapter}){
+export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth:ReturnType<typeof createAuth>;adapter:SourceAdapter;storage?:Storage;wake?:()=>void}){
  const {store,auth,adapter}=options;const db=store.db;
  app.addContentTypeParser(/^image\/(png|jpeg|webp)$/,{parseAs:'buffer',bodyLimit:6*1024*1024},(_req,body,done)=>done(null,body));
  app.addHook('preHandler',async req=>{
@@ -46,7 +48,8 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  });
  app.get('/account',async req=>{const [u]=await db.query('select name,role from users where id=$1',[user(req)]);return {id:user(req),...u,...await usage(db,user(req))};});
  await app.register(scope=>adminRoutes(scope,{db,switchable:Boolean(adapter.refresh)}),{prefix:'/admin'});
- app.delete('/projects/:id',async req=>{await store.deleteProject(user(req),param(req));return {ok:true};});
+ app.delete('/projects/:id',async req=>{const files=await adFiles(db,user(req),param(req));await store.deleteProject(user(req),param(req));await removeFiles(options.storage,files);return {ok:true};});
+ adRoutes(app,{store,auth,storage:options.storage,wake:options.wake});
  app.post('/projects',async req=>store.createProject(user(req),str((req.body as any)?.name,120,'اسم المشروع',2)));
  app.patch('/projects/:id',async req=>{const b=(req.body||{}) as any;await store.updateProject(user(req),param(req),{name:b.name===undefined?undefined:str(b.name,120,'اسم المشروع',2),archived:typeof b.archived==='boolean'?b.archived:undefined});return {ok:true};});
  app.get('/projects/:id',async req=>{
