@@ -24,4 +24,23 @@ export function makeSounds(dir:string){
    const kick=tone(inBeat,55+60*Math.exp(-30*inBeat))*Math.exp(-11*inBeat)*.5,low=tone(t,bass[bar])*Math.exp(-2.5*inBeat)*.22;
    const pluck=(tone(half,notes[bar][step%3])+.4*tone(half,notes[bar][step%3]*2))*Math.exp(-9*half)*Math.min(1,half*300)*.13;
    return kick+low+pluck+h(noise(),7500,.6)*(step%2?Math.exp(-60*half)*.14:0);});}
+ // The edit's own sounds.
+ {const b=band();wav(join(dir,'riser.wav'),1.2,t=>{const k=t/1.2;return b(noise(),300+6500*k*k,.35)*k*k*.5+tone(t,220+330*k*k)*k*k*.12;});}
+ {const b=band();wav(join(dir,'impact.wav'),1.1,t=>tone(t,70-25*t)*Math.exp(-4.5*t)*.85+b(noise(),1600,.7)*Math.exp(-14*t)*.5);}
+ {const b=band();wav(join(dir,'tick.wav'),.09,t=>b(noise(),3800,.5)*Math.exp(-60*t)*.8);}
+ wav(join(dir,'thud.wav'),.3,t=>tone(t,120-160*t)*Math.exp(-13*t)*.8);
+ {const a=band(),b=band();let bubble=0;wav(join(dir,'water.wav'),6,t=>{if(noise()>.9985)bubble=1;bubble*=.999;return (a(noise(),1900,.9)*.16+b(noise(),620+300*Math.sin(t*9),.35)*.12)*(1+bubble*.5);});}
+ // Four chords in a minor key, 808-style bass, clap on two and four, hats in eighths with a skip.
+ const roots=[55,55,43.65,49],chords=[[220,261.63,329.63],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]],beat=.6;
+ for(const low of [true,false]){const hat=band(),clap=band();let held=0;
+  wav(join(dir,low?'beat-low.wav':'beat.wav'),40,t=>{
+   const bar=Math.floor(t/(beat*4))%4,n=Math.floor(t/beat)%4,inBeat=t%beat,eighth=Math.floor(t/(beat/2))%8,inEighth=t%(beat/2);
+   const kickAt=n===0?inBeat:eighth===5?inEighth:n===2?inBeat:9;
+   const kick=kickAt<beat?Math.sin(2*Math.PI*(48*kickAt+9*(1-Math.exp(-28*kickAt))/2.2))*Math.exp(-7*kickAt)*.75:0;
+   const sub=Math.tanh(2*tone(t,roots[bar]))*Math.exp(-1.6*(t%(beat*2)))*.3;
+   const pad=chords[bar].reduce((a,hz)=>a+tone(t,hz)+.5*tone(t,hz*1.004),0)*.035;
+   const pluck=(tone(inEighth,chords[bar][[0,2,1,2,0,1,2,1][eighth]]*2)+.3*tone(inEighth,chords[bar][0]*4))*Math.exp(-11*inEighth)*Math.min(1,inEighth*400)*.13;
+   if(low){held+=.03*((kick*.7+sub+pad*1.6)-held);return held*1.1;}
+   const claps=clap(noise(),1700,.45)*(n%2===1?Math.exp(-17*inBeat)*(inBeat<.025?.6+.4*Math.sin(inBeat*700):1):0)*.75;
+   return Math.tanh(kick+sub+pad+pluck+claps+hat(noise(),8500,.6)*Math.exp(-(eighth===7?22:70)*inEighth)*.2);});}
 }

@@ -6,6 +6,7 @@
     "check": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "ads": "tsx scripts/render.ts",
+    "shortlist": "tsx scripts/shortlist.ts",
     "studio": "remotion studio src/index.ts"
   },
   "dependencies": {

@@ -22,11 +22,11 @@ function Scene({scene,art,props,first}:{scene:Timed;art:Art;props:AdProps;first:
   {props.placeholder&&(art==='product'||art==='cta')&&<div style={{position:'absolute',top:1000,left:60,background:ink,color:ivory,fontSize:34,fontWeight:600,padding:'2px 24px 8px',borderRadius:20}}>رسم مؤقت مكان صورة المنتج</div>}
  </AbsoluteFill>;
 }
+export const fontCss=()=>(['arabic','latin'] as const).flatMap(set=>[600,700,800].map(w=>`@font-face{font-family:Baloo;font-weight:${w};src:url(${staticFile(`baloo-${set}-${w}.woff2`)}) format('woff2');${set==='latin'?'unicode-range:U+0000-00FF,U+2000-206F;':'unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFC;'}}`)).join('');
 const effects:Partial<Record<Art,string>>={bedroom:'grind',grind:'grind',pressure:'grind',guard:'settle',split:'grind',comment:'pop',product:'pop',cta:'chime'};
 
 export function Ad(props:AdProps){
- const font=(['arabic','latin'] as const).flatMap(set=>[600,700,800].map(w=>`@font-face{font-family:Baloo;font-weight:${w};src:url(${staticFile(`baloo-${set}-${w}.woff2`)}) format('woff2');${set==='latin'?'unicode-range:U+0000-00FF,U+2000-206F;':'unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFC;'}}`)).join('');
- return <AbsoluteFill style={{fontFamily:'Baloo',direction:'rtl',background:ink}}><style>{font}</style>
+ return <AbsoluteFill style={{fontFamily:'Baloo',direction:'rtl',background:ink}}><style>{fontCss()}</style>
   <Audio src={staticFile('sfx/bed.wav')} volume={f=>interpolate(f,[0,15,props.total-25,props.total],[0,.5,.5,0],clamp)*(props.scenes.some(s=>s.voiceFile)?.5:1)}/>
   {props.scenes.map((s,i)=>{const art=artOf(s,i===props.scenes.length-1);const effect=effects[art];
    return <Sequence key={i} from={s.from} durationInFrames={s.frames+(i<props.scenes.length-1?10:0)}>
