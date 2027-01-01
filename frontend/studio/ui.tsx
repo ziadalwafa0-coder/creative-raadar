@@ -9,9 +9,9 @@ export const card='bg-white border border-[#dfe7e3] rounded-xl';
 
 export const statusText:Record<JobStatus,string>={queued:'في الانتظار',searching:'يبحث عن المنتج',matching:'يطابق النتائج',collecting:'يجمع الميديا',validating:'يتحقق من الملفات',analyzing:'يحلل المراجعات',completed:'اكتملت',partial:'نتيجة جزئية',failed:'فشلت',blocked:'المصدر محجوب',cancelled:'ملغاة',paused:'متوقفة مؤقتًا'};
 const tone:Record<string,[string,any]>={completed:['bg-emerald-50 text-emerald-800',CheckCircle2],partial:['bg-amber-50 text-amber-900',AlertTriangle],failed:['bg-red-50 text-red-800',XCircle],blocked:['bg-red-50 text-red-800',Ban],cancelled:['bg-slate-100 text-slate-700',CircleSlash],paused:['bg-slate-100 text-slate-700',PauseCircle],queued:['bg-sky-50 text-sky-900',Clock]};
-export function StatusBadge({status,cancelling}:{status:JobStatus;cancelling?:boolean}){
+export function StatusBadge({status,cancelling,label}:{status:JobStatus;cancelling?:boolean;label?:string}){
  const [color,Icon]=tone[status]||['bg-sky-50 text-sky-900',Loader2];
- return <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap ${color}`}><Icon aria-hidden className={`size-4 ${isActive(status)&&status!=='queued'?'animate-spin motion-reduce:animate-none':''}`}/>{cancelling?'جارٍ الإيقاف':statusText[status]}</span>;
+ return <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap ${color}`}><Icon aria-hidden className={`size-4 ${isActive(status)&&status!=='queued'?'animate-spin motion-reduce:animate-none':''}`}/>{cancelling?'جارٍ الإيقاف':label||statusText[status]}</span>;
 }
 export const matchText:Record<MatchClass,string>={exact:'تطابق تام',close:'تطابق قريب',unverified:'لم نتأكد',related:'مشابه وليس نفسه',rejected:'مرفوض'};
 const matchTone:Record<MatchClass,string>={exact:'bg-emerald-50 text-emerald-800',close:'bg-teal-50 text-teal-800',unverified:'bg-amber-50 text-amber-900',related:'bg-slate-100 text-slate-700',rejected:'bg-red-50 text-red-800'};
@@ -20,6 +20,10 @@ export const MatchBadge=({value}:{value:MatchClass})=><span className={`inline-b
 export function Notice({kind='info',children}:{kind?:'info'|'warn'|'error';children:React.ReactNode}){
  const style={info:'bg-sky-50 text-sky-950 border-sky-200',warn:'bg-amber-50 text-amber-950 border-amber-200',error:'bg-red-50 text-red-900 border-red-200'}[kind];
  return <div role={kind==='error'?'alert':'status'} className={`border rounded-lg p-3 leading-7 ${style}`}>{children}</div>;
+}
+/** Says that automatic collection is off, and takes an administrator straight to the switch. */
+export function CollectionOff({admin}:{admin?:boolean}){
+ return <Notice kind="warn"><strong>الجمع التلقائي مطفأ، فالبحث لا يجمع شيئًا.</strong> <span>لم نرسل أي طلب لأمازون.</span> {admin?<a href="#/account/collection" className={`${primary} mt-3 w-full sm:w-auto`}>افتح مكان التشغيل</a>:'اطلب من مدير الموقع تشغيله.'}</Notice>;
 }
 export const Empty=({title,children}:{title:string;children?:React.ReactNode})=><div className="text-center py-12 px-4 text-[#52635c]"><CircleDashed aria-hidden className="size-7 mx-auto mb-3"/><p className="font-semibold text-[#1d2b27]">{title}</p>{children&&<div className="mt-2 leading-7">{children}</div>}</div>;
 export const Loading=()=><p role="status" className="flex items-center gap-2 justify-center py-12 text-[#52635c]"><Loader2 aria-hidden className="size-5 animate-spin"/>جارٍ التحميل</p>;

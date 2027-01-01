@@ -266,7 +266,7 @@ export class Worker {
     if(!(error instanceof SourceError))o.log('error','unexpected failure',{job:job.id,error:error instanceof Error?error.stack:String(error)});
     await event('error',typed.code,typed.message);
     if(refusalCodes.has(typed.code)){
-     if(typed.code!=='CONFIG'&&!/سقف لحماية|لن نرسل/.test(typed.message))await db.query(`insert into source_state(source,marketplace,blocked_until,code,reason) values($1,$2,now()+make_interval(secs=>$3),$4,$5)
+     if(typed.code!=='CONFIG'&&typed.code!=='SWITCHED_OFF'&&!/سقف لحماية|لن نرسل/.test(typed.message))await db.query(`insert into source_state(source,marketplace,blocked_until,code,reason) values($1,$2,now()+make_interval(secs=>$3),$4,$5)
        on conflict(source,marketplace) do update set blocked_until=excluded.blocked_until,code=excluded.code,reason=excluded.reason`,[adapter.id,current,o.cooldownMs/1000,typed.code,typed.message]);
      return await finish(kept?'partial':'blocked',typed.code,typed.message);
     }
