@@ -4,6 +4,7 @@ import {Store,ApiError,type Job} from '../jobs/store.ts';
 import type {SourceAdapter} from '../sources/adapter.ts';
 import {parseImport} from '../sources/adapter.ts';
 import {readSavedPage} from '../sources/product-page.ts';
+import {readReviews,ReviewInputError} from '../revupulse/index.ts';
 import {collected} from '../matching/match.ts';
 import {interpretInput,type ProductInput} from '../product/profile.ts';
 import {imageSignature} from '../matching/vision.ts';
@@ -99,6 +100,25 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   if(errors.length)throw new ApiError(422,errors.slice(0,8).join(' — '),'IMPORT_INVALID');
   const job=await store.createJob(user(req),param(req),{mode:'import',source:'import',videos:0,images:0,marketplace:market,input:{items},idempotencyKey:b.requestId?id(b.requestId):undefined});
   return reply.code(202).send(publicJob(job));
+ });
+ /** Written reviews, read by RevuPulse's reader. Each addition joins the ones already added, so they can come in parts. */
+ app.post('/projects/:id/reviews',{bodyLimit:8*1024*1024,config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async(req,reply)=>{
+  const b=(req.body||{}) as any,owner=user(req),pid=param(req);const project=await store.project(owner,pid);const profile=await store.currentProfile(owner,pid);if(!profile)throw new ApiError(409,'أدخل المنتج أولًا');
+  if(b.confirmRights!==true)throw bad('أكد إن ليك حق تستخدم الريفيوهات دي في التحليل');
+  if(typeof b.text!=='string'||!b.text.trim())throw bad('الصق الريفيوهات أو اختار ملف الأول');
+  const {asin,marketplace}=profile.input;const link=typeof b.url==='string'?b.url.trim():'';let read;
+  try{read=await readReviews(b.text,link||(asin?{asin,marketplace,canonicalUrl:`https://www.${marketplace}/dp/${asin}`}:null));}
+  catch(e){if(e instanceof ReviewInputError)throw new ApiError(422,e.message,e.code);throw e;}
+  const {items,errors}=parseImport(read.rows,read.market);if(errors.length)throw new ApiError(422,errors.slice(0,8).join('، '),'IMPORT_INVALID');
+  // The id makes a retried request return its first job, so what that job already holds is not counted as new again.
+  const requestId=b.requestId?id(b.requestId):randomUUID();
+  const [last]=b.replace===true?[]:await db.query(`select marketplace,input from jobs where project_id=$1 and generation=$2 and mode='import' and id<>$3 order by created_at desc limit 1`,[pid,project.generation,requestId]);
+  const before=(last?.input?.items||[]) as typeof items;
+  if(before.length&&last.marketplace!==read.market)throw new ApiError(422,`الريفيوهات اللي عندك من ${last.marketplace} ودي من ${read.market}. خليهم من متجر واحد، أو علّم «ابدأ من جديد».`,'OTHER_MARKET');
+  const all=new Map([...before,...items].map(i=>[i.productAsin+(i.id||i.body||i.videos[0]?.url),i]));
+  if(all.size>500)throw new ApiError(422,'الحد الأقصى 500 ريفيو للمنتج','TOO_MANY');
+  const job=await store.createJob(owner,pid,{mode:'import',source:'revupulse',videos:0,images:0,marketplace:read.market,input:{items:[...all.values()]},idempotencyKey:requestId});
+  return reply.code(202).send({jobId:job.id,added:all.size-before.length,total:all.size,notes:read.notes});
  });
  /** Reads a product page the user saved in their own browser. Nothing is stored and nothing is fetched here. */
  app.addContentTypeParser('text/html',{parseAs:'string',bodyLimit:8*1024*1024},(_req,body,done)=>done(null,body));
