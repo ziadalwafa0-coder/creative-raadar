@@ -18,7 +18,7 @@ export function AdsTab({client,id}:{client:Client;id:string}){
  useEffect(()=>{if(!waiting)return;const t=setInterval(()=>{if(!document.hidden)client.get(`/projects/${id}/ads`).then(setData).catch(()=>{});},5000);return()=>clearInterval(t);},[waiting,client,id]);
  if(!data)return error?<Notice kind="error">{error}</Notice>:<Loading/>;
  const write=()=>act('write',()=>client.post(`/projects/${id}/ads`));const alert=error&&<Notice kind="error">{error}</Notice>;
- if(!data.set)return <div className="space-y-4">{alert}<div className={card}><Empty title="لسه مفيش سكريبتات"><p>بنكتب 5 سكريبتات من أقوى المشاكل اللي المشترين اشتكوا منها في الريفيوهات اللي اتجمعت للمنتج ده.</p><button className={`${primary} mt-3`} disabled={Boolean(busy)} onClick={()=>void write()}>اكتب السكريبتات</button></Empty></div></div>;
+ if(!data.set)return <div className="space-y-4">{alert}<div className={card}><Empty title="لسه مفيش سكريبتات"><p>بنكتب 5 سكريبتات من أقوى المشاكل اللي المشترين اشتكوا منها في ريفيوهات المنتج ده. نزّل «ملف السكريبت» من RevuPulse واستورده هنا الأول.</p><button className={`${primary} mt-3`} disabled={Boolean(busy)} onClick={()=>void write()}>اكتب السكريبتات</button></Empty></div></div>;
  const {set,clips}=data;const granted=clips.filter((c:any)=>c.permission);const open=clips.filter((c:any)=>!c.permission);const listed=all?open:open.filter((c:any)=>c.for.length).slice(0,8);const shown=listed.length||all?listed:open.slice(0,8);
  const toggle=(v:string)=>setPicked(p=>p.includes(v)?p.filter(x=>x!==v):[...p,v]);
  const renders=new Map<string,any>(data.renders.map((r:any)=>[r.script_id,r]));

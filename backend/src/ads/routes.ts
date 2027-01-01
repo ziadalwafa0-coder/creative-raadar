@@ -46,7 +46,8 @@ export function adRoutes(app:FastifyInstance,{store,auth,storage,wake}:AdOptions
  app.get('/projects/:id/ads',async req=>view(user(req),param(req)));
  app.post('/projects/:id/ads',async req=>{
   const owner=user(req),pid=param(req),project=await store.project(owner,pid);const profile=await store.currentProfile(owner,pid);
-  const [job]=await db.query(`select id from jobs j where project_id=$1 and generation=$2 and exists(select 1 from angles a where a.job_id=j.id) order by created_at desc limit 1`,[pid,project.generation]);
+  // Searches here are for videos. What buyers say comes from the RevuPulse file, which arrives as an import.
+  const [job]=await db.query(`select id from jobs j where project_id=$1 and generation=$2 and mode='import' and exists(select 1 from angles a where a.job_id=j.id) order by created_at desc limit 1`,[pid,project.generation]);
   const angles=job?(await db.query('select payload from angles where job_id=$1 order by position',[job.id])).map(a=>a.payload):[];
   const complaints=new Map((job?await db.query(`select theme,evidence from review_insights where job_id=$1 and kind='pain'`,[job.id]):[]).map(r=>[r.theme,r.evidence]));
   // The mined line is often only a title; the owner reads the review itself.
@@ -54,7 +55,7 @@ export function adRoutes(app:FastifyInstance,{store,auth,storage,wake}:AdOptions
   const full=(list:any[]=[])=>[...new Map(list.map(e=>[e.asin+e.reviewId,{...e,quote:((t:string)=>t.length>240?t.slice(0,237)+'…':t)(words.get(e.asin+e.reviewId)||e.quote)}])).values()];
   for(const a of angles)a.evidence=full(a.evidence);for(const [k,v]of complaints)complaints.set(k,full(v));
   const previous=await latest(owner,project);const scripts=profile?writeScripts(profile.profile,angles,previous?.name,complaints):[];
-  if(!scripts.length)throw new ApiError(409,'السكريبتات بتتكتب من كلام المشترين، ولسه مفيش مراجعات كفاية. اجمع أو استورد مراجعات الأول.','NO_ANGLES');
+  if(!scripts.length)throw new ApiError(409,'السكريبتات بتتكتب من كلام المشترين، ولسه مفيش ريفيوهات كفاية. نزّل «ملف السكريبت» من RevuPulse واستورده هنا.','NO_ANGLES');
   await db.query('insert into ad_sets(id,user_id,project_id,job_id,generation,name,facts,image_id,scripts) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[randomUUID(),owner,pid,job.id,project.generation,previous?.name||profile!.profile.name||profile!.profile.searchQuery,JSON.stringify(previous?.facts||[]),previous?.image_id||null,JSON.stringify(scripts)]);
   return view(owner,pid);
  });

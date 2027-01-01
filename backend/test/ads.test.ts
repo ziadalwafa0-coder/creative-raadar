@@ -15,6 +15,7 @@ import {writeScripts} from '../src/ads/scripts.ts';
 import {familyLines,lines} from '../src/ads/copy.ts';
 import {problems} from '../src/ads/schema.ts';
 import {themes} from '../src/insights/themes.ts';
+import {parseImport} from '../src/sources/adapter.ts';
 import {FixtureAdapter,asinOf,product,review} from './fixture.ts';
 
 const token='render-secret-for-tests-0123456789abcdef';
@@ -25,11 +26,17 @@ before(async()=>{db=await openDb(process.env.TEST_DATABASE_URL?{url:process.env.
 after(async()=>{await app.close();await db.close();fs.rmSync(dir,{recursive:true,force:true});});
 
 const body=(n:number)=>['Loud teeth grinding noise kept my wife awake, now it is quiet and we both sleep.','It is comfortable and soft after two nights.','Easy to use and easy to clean in the morning.','Perfect size, fits great after the boil step.','Still works, durable and thick.'][n%5];
-async function searched(){
+/** A video search, then the reviews RevuPulse exported, the way the owner brings them in. */
+async function searched(reviews=true){
  const user='u_'+randomUUID().slice(0,12);await store.ensureUser(user);const project=await store.createProject(user,'واقي أسنان ليلي');const input={name:'واقي أسنان ليلي',marketplace:'amazon.com' as const};await store.setProduct(user,project.id,input,interpretInput(input));
- const a=new FixtureAdapter([product(1,'Dental Night Guard for Teeth Grinding')],{[asinOf(1)]:[{unattributed:0,reviews:Array.from({length:10},(_,i)=>review(asinOf(1),i,{rating:5,title:'Night guard',body:body(i),images:[],...(i===9?{videos:[{url:`https://m.media-amazon.com/images/T/${randomUUID()}.m3u8`}]}:{})}))}]});
+ const a=new FixtureAdapter([product(1,'Dental Night Guard for Teeth Grinding')],{[asinOf(1)]:[{unattributed:0,reviews:[...Array.from({length:10},(_,i)=>review(asinOf(1),i,{rating:5,title:'Night guard',body:body(i),images:[],...(i===9?{videos:[{url:`https://m.media-amazon.com/images/T/${randomUUID()}.m3u8`}]}:{})})),review(asinOf(1),90,{rating:1,title:'Written only',body:'Loud noise all night',images:[],videos:[]})]}]});
  const job=await store.createJob(user,project.id,{mode:'discovery',source:'fixture',videos:10,images:0});const worker=new Worker({db,adapter:a,pollMs:15,leaseMs:400,retryMs:20,probe:async()=>({status:'playable',note:''})});worker.start();
- try{const end=Date.now()+8000;while(!(await store.job(user,job.id)).finished_at){if(Date.now()>end)throw Error('timeout');await new Promise(r=>setTimeout(r,15));}}finally{await worker.stop();}
+ const finished=async(id:string)=>{const end=Date.now()+8000;while(!(await store.job(user,id)).finished_at){if(Date.now()>end)throw Error('timeout');await new Promise(r=>setTimeout(r,15));}};
+ try{await finished(job.id);if(reviews){
+  // Same row shape as RevuPulse's script file, including the facts it leaves null.
+  const {items,errors}=parseImport(Array.from({length:10},(_,i)=>({asin:asinOf(1),marketplace:'amazon.com',productTitle:null,reviewId:'RWRITTEN'+String(i).padStart(5,'0'),reviewerKey:null,title:'Night guard',body:body(i),rating:5,date:null,country:null,verifiedPurchase:null,sourceUrl:null,textKind:'full',quoteGaps:[]})),'amazon.com');assert.deepEqual(errors,[]);
+  await finished((await store.createJob(user,project.id,{mode:'import',source:'import',videos:0,images:0,marketplace:'amazon.com',input:{items}})).id);
+ }}finally{await worker.stop();}
  const session=auth.issue('session',user);const call=async(method:string,url:string,payload?:any)=>{const r=await app.inject({method:method as any,url:'/api/studio'+url,headers:{authorization:'Bearer '+session},payload});return {status:r.statusCode,body:r.json()};};
  return {user,project,call};
 }
@@ -41,6 +48,10 @@ test('every topic has spoken lines, and the written scripts pass their own copy 
  const angle=(key:string,i:number):any=>({key,title:'ميزة: '+key,persona:'',hooks:['أ','ب','ج'].map(x=>x+i),hook:'أ',doubt:'تردد',check:'راجع'});const profile:any=interpretInput({name:'واقي أسنان ليلي',marketplace:'amazon.com'}).profile;
  for(const family of [undefined,...Object.keys(familyLines)])for(const t of Object.keys(lines)){const scripts=writeScripts({...profile,family},[angle(t,1)]);assert.equal(scripts.length,5);assert.equal(new Set(scripts.map(s=>s.id)).size,5);assert.deepEqual(problems({id:'x',name:'x',facts:[],image:{rights:'placeholder'},basis:{kind:'reviews',note:''},scripts}),[]);assert(scripts.every(s=>s.scenes.filter(x=>x.reveal).length===1&&!/[[\]{}]/.test(JSON.stringify(s.scenes.map(x=>x.voice+x.text)).slice(1,-1))));}
  const five=writeScripts(profile,['noise','comfort','size','ease','durability'].map(angle));assert.equal(new Set(five.map(s=>s.scenes[0].voice)).size,5);assert.equal(writeScripts(profile,[]).length,0);
+});
+test('a video search keeps no written reviews and writes no scripts; those wait for the imported reviews',async()=>{
+ const s=await searched(false);const r=await s.call('POST',`/projects/${s.project.id}/ads`);assert.equal(r.status,409);assert.equal(r.body.code,'NO_ANGLES');assert.match(r.body.error,/RevuPulse/);
+ const kept=await db.query('select title from reviews where project_id=$1',[s.project.id]);assert.equal(kept.length,10);assert(kept.every(k=>k.title!=='Written only'));
 });
 test('from reviews to a finished ad: nothing is opened before permission, and only permitted videos after it',async()=>{
  const s=await searched();let r=await s.call('POST',`/projects/${s.project.id}/ads`);assert.equal(r.status,200);const set=r.body.set;assert.equal(set.scripts.length,5);assert.equal(r.body.videos,10);assert.equal(set.scripts[0].based.on,'pain');assert(set.scripts.every((x:any)=>x.based.buyers>0&&x.based.quotes.length&&x.based.quotes.every((q:any)=>[0,1,2,3,4].some(n=>q.quote==='Night guard. '+body(n))&&q.url)),'every script shows the real lines behind it');assert(r.body.clips.every((c:any)=>c.permission===null),'no video starts permitted');assert(r.body.clips[0].for.length);

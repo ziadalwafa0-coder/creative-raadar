@@ -305,7 +305,8 @@ export class Worker {
      if(review.asin&&review.asin!==product.asin){variants++;continue;}
      const id=review.id||'local-'+createHash('sha256').update([product.asin,review.title,review.body,review.videos[0]?.url,review.images[0]].join('|')).digest('hex').slice(0,20);
      const source=sourceLink(review,product.url);
-     if(review.body||review.title)await q.query(`insert into reviews(id,job_id,user_id,project_id,marketplace,asin,review_id,rating,title,body,review_date,source_url) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict do nothing`,
+     // A search keeps the words that describe its own media; written reviews on their own come from RevuPulse.
+     if((review.body||review.title)&&(job.mode==='import'||review.videos.length||review.images.length))await q.query(`insert into reviews(id,job_id,user_id,project_id,marketplace,asin,review_id,rating,title,body,review_date,source_url) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict do nothing`,
       [randomUUID(),job.id,job.user_id,job.project_id,product.marketplace,product.asin,id,review.rating??null,review.title??null,review.body??null,review.date??null,source]);
      for(const item of [...review.videos.map(v=>({kind:'video' as const,url:v.url,poster:v.poster})),...review.images.map(url=>({kind:'image' as const,url,poster:url}))]){
       offered++;if(left[item.kind]<=0)continue;
