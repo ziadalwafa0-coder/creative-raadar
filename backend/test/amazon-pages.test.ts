@@ -114,6 +114,14 @@ test('a store that refused is left alone when the search is continued, and the o
  await store.resume(s.user,first.id);const end=await finish(s,first,make());assert.equal(end.status,'completed');assert.equal(web.opened().filter(u=>u.startsWith('com/')).length,1,'not asked again');
  await db.query(`delete from source_state where source='amazon-pages'`);
 });
+test('once its rest is over, a store that refused before is asked after the others',async()=>{
+ const web=new Web({...shop('amazon.co.uk',A,[1,2]),'amazon.com/s?k=Night+Guard':{status:503}});const s=await setup('Night Guard','amazon.com');
+ await db.query(`insert into source_state(source,marketplace,blocked_until,code,reason) values('amazon-pages','amazon.com',now()-interval '1 minute','BLOCKED','503')`);
+ const end=await finish(s,await begin(s,'discovery',9,{markets:['amazon.com',uk],matchLevel:'similar'}),quick(web,{cooldownMs:60000}));
+ assert(web.opened().some(u=>u.startsWith('co.uk/s')));assert(web.opened().findIndex(u=>u.startsWith('co.uk/s'))<web.opened().findIndex(u=>u.startsWith('com/s')));assert.equal(end.status,'blocked');
+ await store.resume(s.user,end.id);await finish(s,end,quick(web,{cooldownMs:60000}));assert.equal((await media(end.id)).length,2);
+ await db.query(`delete from source_state where source='amazon-pages'`);
+});
 test('match levels: exact needs explicit proof, near excludes look-alikes, similar includes them with their real class',async()=>{
  const web=new Web({...shop('amazon.co.uk',A,[1]),'amazon.co.uk/s?k=Night+Guard':searchPage([[A,'White Night Guard'],[B,'Blue Night Guard'],[asinOf(3),'Boxing Mouth Guard'],[asinOf(4),'Shoe Rack']]),['amazon.co.uk/dp/'+A]:productPage(A,'White Night Guard',carousel([customer(A,1)])),['amazon.co.uk/dp/'+B]:productPage(B,'Blue Night Guard',carousel([customer(B,2)]))});
  const count=async(matchLevel:string,color='white')=>{const s=await setup('Night Guard');const input={name:'Night Guard',marketplace:uk,attributes:{color}};await store.setProduct(s.user,s.project.id,input,interpretInput(input));const e=await finish(s,await begin(s,'discovery',9,{matchLevel}),quick(web));return (await media(e.id)).map(m=>m.match_class).sort();};

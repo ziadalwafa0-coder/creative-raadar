@@ -109,7 +109,8 @@ export class Worker {
    await progress({current:null});
    await guarded(q=>q.query(`update jobs set status=$2,reason_code=$3,reason=$4,finished_at=now(),cancel_requested=null,${release} where id=$1`,[job.id,status,code,reason]));
    const [{withText}]=await db.query(`select count(*)::int as "withText" from reviews where job_id=$1 and coalesce(body,'')<>''`,[job.id]);const {videos,playable,products,inspected,reviews}=job.progress as any;
-   o.log('info','job finished',{job:job.id,status,code,videos,playable,products,inspected,reviews,withText});
+   const waiting=await db.query(`select match_class as class,count(*)::int as n from discovered_products where job_id=$1 and inspect_status='pending' and not user_confirmed group by 1`,[job.id]);
+   o.log('info','job finished',{job:job.id,status,code,videos,playable,products,inspected,reviews,withText,notOpened:Object.fromEntries(waiting.map(w=>[w.class,w.n]))});
   };
   /** Counted before the call, so a crash can only over-count paid requests. */
   const request=async<T>(operation:string,market:Marketplace,target:string,call:()=>Promise<T>,size:(value:T)=>[number,string?]=()=>[1]):Promise<T>=>{
@@ -190,6 +191,14 @@ export class Worker {
     await guarded(async q=>{await saveProduct(q,job.marketplace,p,{class:'exact',score:100,reasons},0);await checkpoint(q,{prepared:true,searchDone:true});});
    }
 
+   /** Products turned away before the rules learned their wording get a second look when the search continues. */
+   const rejudge=async()=>{
+    for(const r of await db.query(`select id,asin,title,url,image_url from discovered_products where job_id=$1 and match_class='rejected' and inspect_status='pending'`,[job.id])){
+     signal.throwIfAborted();let m=classifyProduct(profile,r.title);if(m.class==='rejected')continue;
+     if(reference&&(m.class!=='related'||level==='similar'))m=classifyProduct(profile,r.title,await look({asin:r.asin,title:r.title,url:r.url,imageUrl:r.image_url||undefined,ratingsCount:0}));
+     await guarded(q=>q.query('update discovered_products set match_class=$2,match_score=$3,match_reasons=$4 where id=$1',[r.id,m.class,m.score,JSON.stringify(m.reasons)]));
+    }
+   };
    const wants=async()=>{const c=await counts();return {videos:c.videos<job.want_videos,images:c.images<job.want_images,any:c.videos<job.want_videos||c.images<job.want_images};};
    const collect=async()=>{
     while((job.mode==='import'||(await wants()).any)){
@@ -203,12 +212,15 @@ export class Worker {
      await this.collectProduct(job,product,adapter,{guarded,event,request,stage,progress,wants,signal});
     }
    };
+   if(job.mode==='discovery')await rejudge();
    await collect();
    // Every marketplace is searched one page at a time before collecting, so the best matches come first wherever they are.
    const state=job.checkpoint.markets||={[job.marketplace]:{page:job.checkpoint.page||0,done:Boolean(job.checkpoint.searchDone)}};
+   // A store that has refused before is asked last, so its refusal cannot keep ending the job before the others are tried.
+   const reluctant=new Set((await db.query('select marketplace from source_state where source=$1',[adapter.id])).map(r=>r.marketplace as Marketplace));
    while(!job.checkpoint.searchDone&&(await wants()).any){
     const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);if(n>=maxProducts)break;
-    const waitingMarkets=open.filter(m=>!state[m]?.done);if(!waitingMarkets.length)break;const round=Math.min(...waitingMarkets.map(m=>state[m]?.page||0))+1;
+    const waitingMarkets=open.filter(m=>!state[m]?.done).sort((a,b)=>Number(reluctant.has(a))-Number(reluctant.has(b)));if(!waitingMarkets.length)break;const round=Math.min(...waitingMarkets.map(m=>state[m]?.page||0))+1;
     for(const market of waitingMarkets.filter(m=>(state[m]?.page||0)<round)){
      current=market;await stage('searching');await progress({current:null,searchPage:round,market});
      const phrases=searchPhrases(profile.searchQuery,profile.family,market).slice(0,level==='exact'?1:undefined);const was=state[market];const which=was?.phrase??0,at=(was?.at??was?.page??0)+1;const phrase=phrases[which];
