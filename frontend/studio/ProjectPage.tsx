@@ -54,15 +54,14 @@ function JobView({status,client,first,jobs,onSelect,onChange,readOnly,projectId}
  const more=async()=>{setBusy(true);setError('');try{const j=await client.post(`/projects/${projectId}/jobs`,{mode:job.mode,videos:job.want_videos,images:job.want_images,matchLevel:job.match_level,...(job.mode==='discovery'?{markets:job.markets}:{}),skipSeen:true,requestId:crypto.randomUUID()});onChange();onSelect(j.id);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
  const download=async(format:'csv'|'html')=>{try{save(await client.blob(`/api/studio/jobs/${job.id}/export?format=${format}`),`creative-radaar-results.${format}`);}catch(e){setError((e as Error).message);}};
  const titles=useMemo(()=>new Map(products.map(p=>[p.marketplace+p.asin,p])),[products]);const found=[...new Set(media.map(m=>m.marketplace))];
- const sameKind=products.filter(p=>p.match_class==='unverified'&&!p.user_confirmed&&p.inspect_status==='pending').length;const waiting=products.filter(p=>['unverified','related'].includes(p.match_class)&&!p.user_confirmed&&p.inspect_status==='pending');const p=job.progress;const imported=job.mode==='import';
+ const unopened=job.match_level!=='exact'&&products.some(p=>p.match_class!=='rejected'&&p.inspect_status==='pending');const p=job.progress;const imported=job.mode==='import';
  const usable=media.filter(m=>m.playback_status!=='invalid');const similar=(m:Media)=>m.match_class==='related'||m.match_class==='unverified';
  const levels=([['all','الكل',usable.length],['exact','تطابق تام',usable.filter(m=>m.match_class==='exact').length],['close','تطابق قريب',usable.filter(m=>m.match_class==='close').length],['similar','مشابه',usable.filter(similar).length]] as const).filter(([k,,n])=>k==='all'||n>0);
  const used=[filters.kind!=='all',filters.rating!=='all',filters.market!=='all',filters.selected].filter(Boolean).length;
  const goals=(imported?[['فيديو عميل',p.videos||0,0],['صورة عميل',p.images||0,0],['مراجعة',p.reviews||0,0]]:[['فيديو عميل مثبت',p.videos||0,job.want_videos],['صورة عميل',p.images||0,job.want_images]].filter(g=>g[2])) as [string,number,number][];
  // Resuming an exhausted search would only repeat it; the useful next step there is a fresh one that skips what was seen.
- const exhausted=['SOURCE_EXHAUSTED','NO_MEDIA','NO_RESULTS','NO_MATCH'].includes(job.reason_code||'');
+ const exhausted=['SOURCE_EXHAUSTED','NO_MEDIA','NO_RESULTS','NO_MATCH'].includes(job.reason_code||'')&&!unopened;
  const dropped=[[p.unclassified,'فيديو غير مثبت أنه من عميل'],[p.duplicates,'مكرر'],[p.rejectedProducts,'منتج غير مطابق'],[p.invalid,'ملف لا يعمل']].filter(([n])=>n);
- const confirm=waiting.length>0&&<section id="confirm" className="space-y-3 scroll-mt-20"><h2 className="text-lg font-bold">منتجات تحتاج تأكيدك</h2><p className="text-[#52635c]">لم نجمع منها شيئًا. أكد المنتج الصحيح لنجمع فيديوهاته.</p>{!readOnly&&!active&&sameKind>1&&<div className={`${card} p-4 space-y-3`}><p>{sameKind} منتج من نفس نوع منتجك، لكن صورتها مختلفة عن صورتك. لو يكفيك نفس النوع، افحصها مرة واحدة.</p><button className={`${primary} w-full sm:w-auto`} disabled={busy} onClick={()=>act(`/jobs/${job.id}/confirm-same-kind`)}>افحص الـ{sameKind} كلهم</button></div>}<ul className="space-y-3">{waiting.slice(0,12).map(x=><ProductRow key={x.id} p={x} action={!readOnly&&<button className={primary} disabled={busy} onClick={()=>act(`/jobs/${job.id}/products/${x.id}/confirm`)}>هذا هو المنتج</button>}/>)}</ul></section>;
  // Searches stored before the switch had its own code said CONFIG; on a site with a switch that meant the same thing.
  const collection=Object.values(status?.source?.markets||{})[0] as {state:string;code?:string}|undefined;
  const off=job.status==='blocked'&&(job.reason_code==='SWITCHED_OFF'||(job.reason_code==='CONFIG'&&(collection?.code==='SWITCHED_OFF'||collection?.state==='ready')));
@@ -81,14 +80,12 @@ function JobView({status,client,first,jobs,onSelect,onChange,readOnly,projectId}
    :job.reason&&(['failed','blocked'].includes(job.status)||!usable.length?<Notice kind={['failed','blocked'].includes(job.status)?'error':'warn'}>{job.reason}</Notice>:!exhausted&&<p>{job.reason}</p>)}
    {exhausted&&usable.length>0&&<p className="text-[#52635c]">لم نجد ميديا مثبتة أكثر في المنتجات المقبولة، فتركنا الباقي فارغًا.</p>}
    {error&&<Notice kind="error">{error}</Notice>}
-   {waiting.length>0&&usable.length>0&&<a href="#confirm" className="inline-flex items-center min-h-11 underline text-[#1f6f66]" onClick={e=>{e.preventDefault();document.getElementById('confirm')?.scrollIntoView({behavior:'smooth'});}}>{waiting.length} منتج يحتاج تأكيدك</a>}
    <details><summary className="cursor-pointer min-h-9 flex items-center text-sm text-[#52635c]">تفاصيل المهمة</summary><div className="space-y-3 pt-2 text-sm">
     <p>{imported?'':`فحصنا ${p.inspected||0} منتج من ${p.products||0} وجدناها. `}تأكدنا أن {p.playable||0} ملف يعمل.</p>{dropped.length>0&&<p>استبعدنا: {dropped.map(([n,t])=>`${n} ${t}`).join('، ')}.</p>}
     {jobs.length>1&&<label className="flex items-center gap-2">مهمة أخرى لنفس المنتج<select className={`${field} max-w-64`} value={first.id} onChange={e=>onSelect(e.target.value)}>{jobs.map(j=><option key={j.id} value={j.id}>{date(j.created_at)}، {j.mode==='import'?'استيراد':'بحث'}</option>)}</select></label>}
     {events.length>0&&<ul className="space-y-1.5">{events.map(e=><li key={e.id}><span className="text-[#52635c]">{date(e.at)}</span> {e.message}</li>)}</ul>}</div></details>
   </section>
   {!readOnly&&!active&&(job.status==='blocked'||imported)&&<ImportPanel client={client} projectId={projectId} open={job.status==='blocked'&&!off} onDone={()=>{onSelect('');onChange();}}/>}
-  {!usable.length&&confirm}
   {media.length>0&&<section aria-label="ميديا العملاء" className="space-y-3">
    <div className="flex items-center gap-2"><div role="group" aria-label="درجة التطابق" className="flex gap-2 overflow-x-auto flex-1 min-w-0 py-0.5">{levels.map(([k,t,n])=><button key={k} aria-pressed={filters.match===k} className={`min-h-11 px-3.5 rounded-lg border whitespace-nowrap ${filters.match===k?'border-[#1f6f66] bg-[#1f6f66] text-white':'border-[#cfd9d4] bg-white'}`} onClick={()=>{setFilters({...filters,match:k});setLimit(12);}}>{t} <span className="tabular-nums">{n}</span></button>)}</div>
     <button className={`${secondary} !px-3 shrink-0`} aria-expanded={open} aria-label="فلاتر وتصدير" onClick={()=>setOpen(!open)}><SlidersHorizontal aria-hidden className="size-4"/><span className="hidden sm:inline">فلاتر وتصدير</span>{used>0&&<span className="tabular-nums">({used})</span>}</button></div>
@@ -100,9 +97,8 @@ function JobView({status,client,first,jobs,onSelect,onChange,readOnly,projectId}
     <div className="flex items-center gap-2 sm:mr-auto"><span className="text-sm text-[#52635c]">تصدير كل النتائج</span><button className={secondary} onClick={()=>void download('csv')}><Download aria-hidden className="size-4"/>CSV</button><button className={secondary} onClick={()=>void download('html')}><Download aria-hidden className="size-4"/>HTML</button></div></div>}
    {(used>0||filters.match!=='all')&&<p role="status" className="text-sm text-[#52635c]">{visible.length} نتيجة بهذه الفلاتر</p>}
    {visible.length?<ul className="grid grid-cols-2 lg:grid-cols-4 md:grid-cols-3 gap-3 sm:gap-4">{visible.slice(0,limit).map(m=><MediaCard key={m.id} client={client} m={m} product={titles.get(m.marketplace+m.asin)} onUpdate={x=>update(m,x)}/>)}</ul>:<div className={card}><Empty title="لا توجد نتائج بهذه الفلاتر"/></div>}{visible.length>limit&&<button className={`${secondary} w-full`} onClick={()=>setLimit(limit+12)}>عرض المزيد ({visible.length-limit})</button>}</section>}
-  {usable.length>0&&confirm}
   {products.length>0&&!imported&&<details className={`${card} p-4`}><summary className="cursor-pointer font-bold min-h-11 flex items-center">كل المنتجات التي وجدناها ({products.length})</summary><ul className="space-y-3 pt-3">{products.map(x=><ProductRow key={x.id} p={x}/>)}</ul></details>}
-  {ready&&!active&&!media.length&&!waiting.length&&job.status!=='blocked'&&<div className={card}><Empty title="لم نجمع ميديا في هذه المهمة">{job.reason}</Empty></div>}
+  {ready&&!active&&!media.length&&job.status!=='blocked'&&<div className={card}><Empty title="لم نجمع ميديا في هذه المهمة">{job.reason}</Empty></div>}
  </div>;
 }
 
@@ -110,8 +106,8 @@ const ReasonIcon=({ok}:{ok:boolean|null})=>ok===true?<Check aria-label="مؤكد
 function ProductRow({p,action}:{p:Product;action?:React.ReactNode}){
  return <li className="border border-[#dfe7e3] bg-white rounded-lg p-3 flex flex-wrap sm:flex-nowrap gap-4">
   {p.image_url?<img src={thumb(p.image_url)} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-24 object-contain shrink-0"/>:<div className="size-24 bg-[#eef3f0] rounded grid place-items-center text-sm text-[#52635c] shrink-0">بلا صورة</div>}
-  <div className="flex-1 min-w-52 space-y-2"><p dir="auto" className="font-medium line-clamp-2 text-right">{p.title}</p><div className="flex flex-wrap gap-2 items-center text-sm"><MatchBadge value={p.match_class}/>{p.user_confirmed&&<span className="text-emerald-800">أكدته بنفسك</span>}<a className="inline-flex items-center gap-1 underline text-[#1f6f66]" href={p.url} target="_blank" rel="noreferrer"><span dir="ltr">{p.asin}</span><ExternalLink aria-hidden className="size-3.5"/></a><span className="text-[#52635c]">{marketNames[p.marketplace]}</span>{p.ratings_count>0&&<span className="text-[#52635c]">{p.ratings_count.toLocaleString('ar-EG')} تقييم</span>}</div>
-   <ul className="text-sm space-y-1">{p.match_reasons.map((r,i)=><li key={i} className="flex gap-1.5"><ReasonIcon ok={r.ok}/><span>{r.text}</span></li>)}</ul>{p.inspect_note&&<p className="text-sm text-[#52635c]">{p.inspect_note}</p>}</div>
+  <div className="flex-1 min-w-52 space-y-2"><p dir="auto" className="font-medium line-clamp-2 text-right">{p.title}</p><div className="flex flex-wrap gap-2 items-center text-sm"><MatchBadge value={p.match_class}/><a className="inline-flex items-center gap-1 underline text-[#1f6f66]" href={p.url} target="_blank" rel="noreferrer"><span dir="ltr">{p.asin}</span><ExternalLink aria-hidden className="size-3.5"/></a><span className="text-[#52635c]">{marketNames[p.marketplace]}</span>{p.ratings_count>0&&<span className="text-[#52635c]">{p.ratings_count.toLocaleString('ar-EG')} تقييم</span>}</div>
+   <ul className="text-sm space-y-1">{p.match_reasons.map((r,i)=><li key={i} className="flex gap-1.5"><ReasonIcon ok={r.ok}/><span>{r.text.replace('، وتحتاج تأكيدك','')}</span></li>)}</ul>{p.inspect_note&&<p className="text-sm text-[#52635c]">{p.inspect_note}</p>}</div>
   {action&&<div className="self-center w-full sm:w-auto [&>button]:w-full">{action}</div>}</li>;
 }
 

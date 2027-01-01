@@ -195,7 +195,7 @@ export class Worker {
    const rejudge=async()=>{
     for(const r of await db.query(`select id,asin,title,url,image_url from discovered_products where job_id=$1 and match_class='rejected' and inspect_status='pending'`,[job.id])){
      signal.throwIfAborted();let m=classifyProduct(profile,r.title);if(m.class==='rejected')continue;
-     if(reference&&(m.class!=='related'||level==='similar'))m=classifyProduct(profile,r.title,await look({asin:r.asin,title:r.title,url:r.url,imageUrl:r.image_url||undefined,ratingsCount:0}));
+     if(reference&&(m.class!=='related'||level!=='exact'))m=classifyProduct(profile,r.title,await look({asin:r.asin,title:r.title,url:r.url,imageUrl:r.image_url||undefined,ratingsCount:0}));
      await guarded(q=>q.query('update discovered_products set match_class=$2,match_score=$3,match_reasons=$4 where id=$1',[r.id,m.class,m.score,JSON.stringify(m.reasons)]));
     }
    };
@@ -236,7 +236,7 @@ export class Worker {
       if(p.asin===row.input.asin&&market===job.marketplace){judged.push([p,{class:'exact',score:100,reasons:[{ok:true,text:'نفس رقم المنتج ASIN الذي أدخلته'}]}]);continue;}
       // The photo is only fetched when it can still change something.
       const byText=classifyProduct(profile,p.title);
-      judged.push([p,reference&&byText.class!=='rejected'&&(byText.class!=='related'||level==='similar')?classifyProduct(profile,p.title,await look(p)):byText]);signal.throwIfAborted();
+      judged.push([p,reference&&byText.class!=='rejected'&&(byText.class!=='related'||level!=='exact')?classifyProduct(profile,p.title,await look(p)):byText]);signal.throwIfAborted();
      }
      await guarded(async q=>{
       let i=0;for(const [p,m]of judged)await saveProduct(q,market,p,m,round*1000+open.indexOf(market)*100+i++);
@@ -258,8 +258,8 @@ export class Worker {
    if(c.videos>=job.want_videos&&c.images>=job.want_images)return await finish('completed',null,null);
    const got=`جمعنا ${[job.want_videos&&`${c.videos} فيديو من ${job.want_videos}`,job.want_images&&`${c.images} صورة من ${job.want_images}`].filter(Boolean).join(' و')}.`;
    if(!c.products)return await finish('partial','NO_RESULTS','المصدر لم يرجع منتجات لهذا البحث. جرّب عبارة بحث أخرى.');
-   if(!c.inspected)return await finish('partial',waiting?'NEEDS_CONFIRMATION':'NO_MATCH',waiting?`وجدنا ${waiting} منتجًا قريبًا لكن لم نتأكد من أي منها. راجعها وأكد المنتج الصحيح ليكمل الجمع.`:'لم نجد منتجًا مطابقًا. لم نعرض بدائل عشوائية.');
-   return await finish('partial',c.videos+c.images?'SOURCE_EXHAUSTED':'NO_MEDIA',`${got} المصدر لم يوفر ميديا أكثر للمنتجات المطابقة${errors?`، وتعذر فحص ${errors} منتج`:''}.${waiting?` يوجد ${waiting} منتج يحتاج تأكيدك.`:''}`);
+   if(!c.inspected)return await finish('partial','NO_MATCH',waiting?`وجدنا ${waiting} منتجًا مشابهًا، لكن هذا البحث لنفس الموديل بالظبط فقط. ابدأ بحثًا بالمنتجات المشابهة لفحصها.`:'لم نجد منتجًا مشابهًا. لم نعرض بدائل عشوائية.');
+   return await finish('partial',c.videos+c.images?'SOURCE_EXHAUSTED':'NO_MEDIA',`${got} المصدر لم يوفر ميديا أكثر للمنتجات المطابقة${errors?`، وتعذر فحص ${errors} منتج`:''}.`);
   }catch(error){
    const why=signal.aborted?signal.reason:undefined;
    try{
@@ -340,6 +340,7 @@ export class Worker {
     await q.query('update discovered_products set cursor=$2,pages=$3,inspected_at=now() where id=$1',[product.id,next,pages]);
    });
    const x=page.excluded;
+   if(x)this.o.log('info','page read',{job:job.id,market:product.marketplace,asin:product.asin,reviews:page.reviews.length,videos:page.reviews.reduce((n,r)=>n+r.videos.length,0),repeats,otherVariant:variants,...x});
    if(repeats)job.progress.duplicates=(job.progress.duplicates||0)+repeats;
    if(x)job.progress.unclassified=(job.progress.unclassified||0)+x.unclassified+x.unsafe;
    if(x&&(x.seller||x.otherProduct||x.unclassified||x.unsafe||x.malformed))await ctx.event('info','SELLER_MEDIA',`${product.asin}: استبعدنا ${[x.seller&&`${x.seller} فيديو بائع أو مؤثر`,x.otherProduct&&`${x.otherProduct} لمنتج آخر`,x.unclassified&&`${x.unclassified} بلا إثبات أنه من عميل`,x.unsafe&&`${x.unsafe} برابط غير موثوق`,x.malformed&&`${x.malformed} بيانات تالفة`].filter(Boolean).join('، ')}`);
