@@ -13,6 +13,7 @@ import {interpretInput} from '../src/product/profile.ts';
 import {classifyProduct} from '../src/matching/match.ts';
 import {compareSignatures,imageSignature,visionFailed} from '../src/matching/vision.ts';
 import {mineReviews} from '../src/insights/mine.ts';
+import {buildAngles} from '../src/insights/angles.ts';
 import {buildApp} from '../src/index.ts';
 import {createAuth,userForCode} from '../src/auth.ts';
 import {probeMedia} from '../src/media.ts';
@@ -184,6 +185,13 @@ test('review mining separates praise, complaints and negated complaints in both 
  const out=mineReviews([row('1',5,'It never wobbles, very sturdy.'),row('2',1,'It wobbles a lot'),row('3',2,'صغير جدا ومش زي الصورة'),row('4',5,'سهل التركيب')]);const get=(k:string,t:string)=>out.find(i=>i.kind===k&&i.theme===t);
  assert.equal(get('pain','stability')?.mentions,1);assert.equal(get('benefit','stability')?.mentions,1);assert.equal(get('objection','stability')?.evidence[0].reviewId,'2');assert(get('pain','size'));assert(get('pain','looks'));assert(get('benefit','assembly'));
  assert.equal(get('desire','stability')?.basis,'inference');assert.equal(mineReviews([]).length,0);
+});
+test('"loud" in a night guard review is the grinding, and stays the product sound for anything else',()=>{
+ const rows=[{asin:asinOf(1),review_id:'1',rating:5,title:null,body:'My grinding was so loud it woke my husband.',source_url:'https://www.amazon.com/x'}];
+ const label=(family?:string)=>mineReviews(rows,[],family).find(i=>i.kind==='pain'&&i.theme==='noise')?.label;
+ assert.equal(label('night_guard'),'صوت الجز أثناء النوم');assert.equal(label(),'الصوت');
+ const profile={name:'واقي',searchQuery:'night guard',family:'night_guard'} as Parameters<typeof buildAngles>[0];
+ const [angle]=buildAngles(profile,mineReviews(rows,[],'night_guard'));assert.match(angle.title,/الجز/);assert.doesNotMatch(JSON.stringify(angle),/صوته هيبقى عالي|البيبي/);
 });
 test('import validates rows and rights, and spreadsheet export cannot carry formulas',()=>{
  const ok=parseImport([{reviewId:'R1',body:'Great',rating:5}],'amazon.com',asinOf(1));assert.equal(ok.items.length,1);assert.equal(ok.items[0].rights,'reference_only');

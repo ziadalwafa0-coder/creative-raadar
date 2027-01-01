@@ -1,4 +1,4 @@
-import {motivations,situations,themes} from './themes.ts';
+import {motivations,situations,themesFor} from './themes.ts';
 
 export type InsightKind='pain'|'benefit'|'objection'|'desire'|'motivation'|'situation'|'hook'|'format'|'camera'|'demo'|'gap';
 /** source = quoted from a review; tag = noted by the user while watching; inference = our marketing reading. */
@@ -14,7 +14,8 @@ const negation=/(?:\b(?:no|not|never|without|isn'?t|wasn'?t|aren'?t|doesn'?t|did
 /** "It never wobbled" is praise although it contains the complaint word. */
 const denied=(sentence:string,re:RegExp)=>{const m=re.exec(sentence);return Boolean(m&&negation.test(sentence.slice(0,m.index)));};
 
-export function mineReviews(reviews:ReviewRow[],media:MediaRow[]=[]):Insight[] {
+export function mineReviews(reviews:ReviewRow[],media:MediaRow[]=[],family?:string|null):Insight[] {
+ const themes=themesFor(family);
  const found=new Map<string,Insight&{seen:Set<string>}>();
  const add=(kind:InsightKind,theme:string,label:string,basis:Basis,e:Evidence)=>{
   const key=kind+':'+theme;let entry=found.get(key);if(!entry)found.set(key,entry={kind,theme,label,basis,mentions:0,evidence:[],seen:new Set()});
