@@ -90,7 +90,7 @@ export function readSearchPage(doc:HTMLElement,market:Marketplace):SourceProduct
   hits.set(asin,{asin,title:title.slice(0,500),url:`https://${markets[market].host}/dp/${asin}`,imageUrl:safeMediaUrl(image)?image:undefined,rating:Number(rated)||undefined,
    ratingsCount:parseRatingsCount(row.querySelector('a[aria-label*="ratings"]')?.getAttribute('aria-label')||words(row.querySelector('.s-underline-text')))});
  }
- if(!hits.size&&!/No results for|did not match any products|لم نعثر|لا توجد نتائج|Keine Ergebnisse|Aucun résultat/i.test(words(doc)))throw new SourceError('PARSE_EMPTY','صفحة البحث لم تعرض نتائج يمكن قراءتها');
+ if(!hits.size&&!/No results for|did not match any products|لم نعثر|لا توجد نتائج|Keine Ergebnisse|Aucun résultat|Nessun risultato|No hay resultados|ningún resultado|検索に一致する商品はありませんでした/i.test(words(doc)))throw new SourceError('PARSE_EMPTY','صفحة البحث لم تعرض نتائج يمكن قراءتها');
  return [...hits.values()];
 }
 

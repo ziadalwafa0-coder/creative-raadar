@@ -7,6 +7,9 @@ export const markets = {
  'amazon.ca': {host:'www.amazon.ca',country:'ca',locale:'en-CA'},
  'amazon.de': {host:'www.amazon.de',country:'de',locale:'de-DE'},
  'amazon.fr': {host:'www.amazon.fr',country:'fr',locale:'fr-FR'},
+ 'amazon.it': {host:'www.amazon.it',country:'it',locale:'it-IT'},
+ 'amazon.es': {host:'www.amazon.es',country:'es',locale:'es-ES'},
+ 'amazon.co.jp': {host:'www.amazon.co.jp',country:'jp',locale:'ja-JP'},
  'amazon.com.au': {host:'www.amazon.com.au',country:'au',locale:'en-AU'},
 } as const;
 export type Marketplace=keyof typeof markets;

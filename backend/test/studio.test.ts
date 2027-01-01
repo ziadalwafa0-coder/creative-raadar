@@ -133,9 +133,11 @@ test('unverified products wait for the user, and confirming one continues the sa
  const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer')],{[asinOf(1)]:pagesOf(asinOf(1),1,2)});const job=await start(s,2);
  await run(quick(a),async()=>{
   const e=await until(s.user,job.id,done);assert.equal(e.status,'partial');assert.equal(e.reason_code,'NEEDS_CONFIRMATION');assert.equal((await media(job.id)).length,0);
+  // A shortfall first tries the other wordings; after the confirmation nothing is searched again.
+  const searches=a.calls.filter(c=>c.startsWith('search'));assert.equal(new Set(searches).size,searches.length);
   await db.query('update discovered_products set user_confirmed=true where job_id=$1',[job.id]);await store.resume(s.user,job.id);assert.equal((await until(s.user,job.id,done)).status,'completed');
+  assert.equal(a.calls.filter(c=>c.startsWith('search')).length,searches.length);
  });
- assert.equal(a.calls.filter(c=>c.startsWith('search')).length,1);
 });
 test('timeouts and the request budget end a job with its partial results',async()=>{
  const pages={[asinOf(1)]:pagesOf(asinOf(1),5,1)};const slow=new FixtureAdapter([rack(1)],pages);slow.delay=80;const s=await setup('9 Tier Shoe Rack with Cover');const j=await start(s,50);

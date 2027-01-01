@@ -163,7 +163,7 @@ export class SwitchedAdapter implements SourceAdapter {
 /** STUDIO_SOURCE selects the source; nothing is contacted unless a provider is configured on purpose. */
 export function adapterFromEnv(env=process.env):SourceAdapter{
  if(env.STUDIO_SOURCE==='amazon-pages')return new AmazonPagesAdapter({about:env.STUDIO_BOT_URL||undefined});
- if(env.STUDIO_SOURCE==='off')return new DirectAmazonAdapter();
+ if(env.STUDIO_SOURCE==='off'||env.STUDIO_SOURCE==='direct')return new DirectAmazonAdapter();
  if(env.STUDIO_SOURCE!=='gateway')return new SwitchedAdapter(new AmazonPagesAdapter({about:env.STUDIO_BOT_URL||undefined}));
  const list=(env.STUDIO_PROVIDER_MARKETS||'').split(',').map(v=>v.trim()).filter(v=>Object.hasOwn(markets,v)) as Marketplace[];
  return new GatewayAdapter({url:env.STUDIO_PROVIDER_URL,key:env.STUDIO_PROVIDER_KEY,label:env.STUDIO_PROVIDER_LABEL,markets:list.length?list:undefined});

@@ -29,7 +29,7 @@ export function toMarkdown(r:Report):string {
 /** Leading =,+,-,@ would run as a formula when the file is opened in a spreadsheet. */
 const csv=(v:unknown)=>{const s=line(v);return `"${(/^[=+\-@]/.test(s)?"'"+s:s).replace(/"/g,'""')}"`;};
 export function toCsv(media:any[]):string {
- const cols=['kind','marketplace','asin','product_title','review_id','title','rating','review_date','source_url','url','match_class','match_score','playback_status','http_status','content_type','rights'];
+ const cols=['kind','marketplace','asin','product_title','product_url','product_image','review_id','title','rating','review_date','source_url','url','match_class','match_score','playback_status','http_status','content_type','rights'];
  return '\ufeff'+[cols.join(','),...media.map(m=>cols.map(c=>csv(m[c])).join(','))].join('\r\n');
 }
 

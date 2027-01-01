@@ -8,6 +8,8 @@ import {Worker} from '../src/jobs/worker.ts';
 import {bootstrapAdmin,newCode,signIn,workersAlive} from '../src/accounts.ts';
 import {createAuth} from '../src/auth.ts';
 import {buildApp} from '../src/index.ts';
+import {familyOf,searchPhrases} from '../src/matching/families.ts';
+import {parseRatingsCount} from '../src/utils.ts';
 import {interpretInput} from '../src/product/profile.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,3 +140,27 @@ test('the service can hand out the built pages without opening the API or other 
  try{const r=await app.inject({url:'/'});assert.equal(r.statusCode,200);assert.match(r.body,/ok/);for(const url of ['/api/studio/dashboard','/api/auth/session','/api//x','/%61pi/search?q=night+guard&id=x','/%61pi/media?u=https://m.media-amazon.com/a.mp4'])assert.equal((await app.inject({url})).statusCode,401,url);assert.notEqual((await app.inject({url:'/..%2f..%2fetc/passwd'})).statusCode,200);assert.equal((await app.inject({url:'/.env'})).statusCode,404);}
  finally{await app.close();fs.rmSync(dir,{recursive:true});}
 });
+test('pause keeps the checkpoint and resume goes on without repeating pages; resuming at once undoes the pause',async()=>{
+ await wipeQueue();const u=await newUser(),pid=await project(u);const a=new FixtureAdapter([product(1,'9 Tier Shoe Rack with Cover')],{[asinOf(1)]:pagesOf(asinOf(1),4,2)});a.delay=60;
+ const job=await store.createJob(u,pid,{mode:'discovery',source:'fixture',videos:8,images:0});const w=new Worker({db,adapter:a,pollMs:15,leaseMs:400,probe:async()=>({status:'playable',note:''})});
+ const until=async(ok:(j:any)=>boolean)=>{for(let i=0;i<400;i++){const j=await store.job(u,job.id);if(ok(j))return j;await new Promise(r=>setTimeout(r,15));}throw Error('timeout');};
+ w.start();try{
+  await until(j=>j.progress.videos>=2);await store.pause(u,job.id);const p=await until(j=>j.finished_at);assert.equal(p.status,'paused');const calls=a.calls.length;await new Promise(r=>setTimeout(r,150));assert.equal(a.calls.length,calls);
+  await store.resume(u,job.id);await store.pause(u,job.id);await store.resume(u,job.id);const e=await until(j=>j.finished_at);assert.equal(e.status,'completed');
+  const reads=a.calls.filter(c=>c.startsWith('reviews'));assert(reads.length<=6,'only the interrupted page may be read again');assert.equal((await db.query('select 1 from media_references where job_id=$1',[job.id])).length,8);
+  const other=await store.createJob(u,pid,{mode:'discovery',source:'fixture',videos:1,images:0});await store.cancel(u,other.id);assert.equal((await store.pause(u,other.id)).status,'cancelled');
+ }finally{await w.stop();}
+});
+test('a shortfall widens the search with other wordings, in the language of each market, and never repeats one',async()=>{
+ assert.deepEqual(searchPhrases('Night Guard for Teeth Grinding','night_guard','amazon.it').slice(0,3),['bite dentale notturno bruxismo','bite per digrignamento denti','Night Guard for Teeth Grinding']);
+ for(const m of ['amazon.co.jp','amazon.es','amazon.de','amazon.fr','amazon.it'])for(const f of ['night_guard','transfer_pump','shoe_rack'] as const)for(const p of searchPhrases('x y',f,m).slice(0,2))assert.equal(familyOf(p)?.id,f,`${m}: ${p}`);
+ await wipeQueue();const u=await newUser(),pid=await project(u);
+ class Wide extends FixtureAdapter{async search(q:string,m:any,p:number,s:AbortSignal){await super.search(q,m,p,s);const n=q==='9 Tier Shoe Rack with Cover'?1:q==='tall shoe rack with dustproof cover'?2:0;return {products:n?[product(n,'9 Tier Shoe Rack with Cover')]:[],hasMore:false};}}
+ const a=new Wide([],{[asinOf(1)]:pagesOf(asinOf(1),1,3),[asinOf(2)]:pagesOf(asinOf(2),1,3)});const w=new Worker({db,adapter:a,pollMs:15,probe:async()=>({status:'playable',note:''})});w.start();
+ try{
+  const run=async(videos:number)=>{const job=await store.createJob(u,pid,{mode:'discovery',source:'fixture',videos,images:0});for(let i=0;i<400;i++){const j=await store.job(u,job.id);if(j.finished_at)return j;await new Promise(r=>setTimeout(r,15));}throw Error('timeout');};
+  assert.equal((await run(5)).status,'completed');const searches=a.calls.filter(c=>c.startsWith('search'));assert(searches.length>1);assert.equal(new Set(searches).size,searches.length);
+  a.calls.length=0;assert.equal((await run(3)).status,'completed');assert.equal(a.calls.filter(c=>c.startsWith('search')).length,1,'a reached target asks nothing more');
+ }finally{await w.stop();}
+});
+test('European thousands and the new marketplaces are read correctly',()=>{assert.equal(parseRatingsCount('1.234'),1234);assert.equal(parseRatingsCount('12.345.678'),12345678);assert.equal(parseRatingsCount('1.2K'),1200);for(const m of ['amazon.it','amazon.es','amazon.co.jp'] as const)assert.equal(interpretInput({name:`https://www.${m}/dp/B0TEST0001`,marketplace:'amazon.com'}).marketplace,m);});

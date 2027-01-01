@@ -1,7 +1,7 @@
-export type Marketplace='amazon.com'|'amazon.eg'|'amazon.sa'|'amazon.ae'|'amazon.co.uk'|'amazon.ca'|'amazon.de'|'amazon.fr'|'amazon.com.au';
+export type Marketplace='amazon.com'|'amazon.eg'|'amazon.sa'|'amazon.ae'|'amazon.co.uk'|'amazon.ca'|'amazon.de'|'amazon.fr'|'amazon.it'|'amazon.es'|'amazon.co.jp'|'amazon.com.au';
 export type MatchLevel='exact'|'near'|'similar';
-export const marketNames:Record<Marketplace,string>={'amazon.eg':'مصر','amazon.com':'أمريكا','amazon.sa':'السعودية','amazon.ae':'الإمارات','amazon.co.uk':'بريطانيا','amazon.ca':'كندا','amazon.de':'ألمانيا','amazon.fr':'فرنسا','amazon.com.au':'أستراليا'};
-export type JobStatus='queued'|'searching'|'matching'|'collecting'|'validating'|'analyzing'|'completed'|'partial'|'failed'|'blocked'|'cancelled';
+export const marketNames:Record<Marketplace,string>={'amazon.eg':'مصر','amazon.com':'أمريكا','amazon.sa':'السعودية','amazon.ae':'الإمارات','amazon.co.uk':'بريطانيا','amazon.ca':'كندا','amazon.de':'ألمانيا','amazon.fr':'فرنسا','amazon.it':'إيطاليا','amazon.es':'إسبانيا','amazon.co.jp':'اليابان','amazon.com.au':'أستراليا'};
+export type JobStatus='queued'|'searching'|'matching'|'collecting'|'validating'|'analyzing'|'completed'|'partial'|'failed'|'blocked'|'cancelled'|'paused';
 export interface Job {id:string;project_id:string;project_name?:string;generation:number;marketplace:Marketplace;markets:Marketplace[];match_level:MatchLevel;skip_seen:boolean;mode:'exact'|'discovery'|'import';asin:string|null;status:JobStatus;reason:string|null;reason_code:string|null;want_videos:number;want_images:number;progress:any;source_requests:number;cancelling:boolean;created_at:string;updated_at:string;finished_at:string|null}
 export interface Product {id:string;marketplace:Marketplace;asin:string;title:string;url:string;image_url:string|null;rating:number|null;ratings_count:number;match_class:MatchClass;match_score:number;match_reasons:{ok:boolean|null;text:string}[];user_confirmed:boolean;inspect_status:string;inspect_note:string|null;inspected_at:string|null}
 export type MatchClass='exact'|'close'|'related'|'rejected'|'unverified';

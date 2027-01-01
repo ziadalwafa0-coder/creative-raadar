@@ -7,8 +7,8 @@ import {count,limitsOf,usage,audit} from '../accounts.ts';
 import {fingerprintOf} from '../product/profile.ts';
 
 export const activeStatuses=['queued','searching','matching','collecting','validating','analyzing'] as const;
-export type JobStatus=typeof activeStatuses[number]|'completed'|'partial'|'failed'|'blocked'|'cancelled';
-export interface Checkpoint {page?:number;searchDone?:boolean;prepared?:boolean;markets?:Partial<Record<Marketplace,{page:number;done:boolean}>>}
+export type JobStatus=typeof activeStatuses[number]|'completed'|'partial'|'failed'|'blocked'|'cancelled'|'paused';
+export interface Checkpoint {page?:number;searchDone?:boolean;prepared?:boolean;markets?:Partial<Record<Marketplace,{/** Result pages opened so far, over all wordings. */page:number;done:boolean;/** Which wording, and how many of its pages were read. */phrase?:number;at?:number}>>}
 export interface Job {
  id:string;user_id:string;project_id:string;profile_id:string;generation:number;fingerprint:string;marketplace:Marketplace;mode:'exact'|'discovery'|'import';
  asin:string|null;source:string;want_videos:number;want_images:number;input:any;status:JobStatus;reason_code:string|null;reason:string|null;
@@ -123,19 +123,24 @@ export class Store {
  /** A job nobody holds is closed now; a running one is told to stop and closes itself. */
  private async stop(q:Queryable,where:string,value:string,why:string){
   await q.query(`update jobs set cancel_requested=$2,updated_at=now(),
-   status=case when lease_expires_at is null or lease_expires_at<now() then 'cancelled' else status end,
+   status=case when lease_expires_at is null or lease_expires_at<now() then case when $2='pause' then 'paused' else 'cancelled' end else status end,
    finished_at=case when lease_expires_at is null or lease_expires_at<now() then now() else finished_at end,
    lease_token=case when lease_expires_at is null or lease_expires_at<now() then null else lease_token end,
-   reason_code=case when $2='superseded' then 'SUPERSEDED' else 'CANCELLED' end,
-   reason=case when $2='superseded' then 'توقفت لأن المنتج تغيّر. نتائجها محفوظة في الأرشيف.' else 'ألغيت المهمة. ما جُمع قبل الإلغاء محفوظ.' end
+   reason_code=case $2 when 'superseded' then 'SUPERSEDED' when 'pause' then 'PAUSED' else 'CANCELLED' end,
+   reason=case $2 when 'superseded' then 'توقفت لأن المنتج تغيّر. نتائجها محفوظة في الأرشيف.' when 'pause' then 'أوقفت المهمة مؤقتًا. اضغط استكمال لتبدأ من نفس النقطة.' else 'ألغيت المهمة. ما جُمع قبل الإلغاء محفوظ.' end
    where ${where} and status in ${active}`,[value,why]);
  }
  async cancel(user:string,id:string){await this.job(user,id);await this.db.tx(q=>this.stop(q,'id=$1',id,'user'));return this.job(user,id);}
+ /** Stops at the current step and keeps the checkpoint, so resuming goes on from there. A cancel that came first wins. */
+ async pause(user:string,id:string){const job=await this.job(user,id);if(!job.cancel_requested)await this.db.tx(q=>this.stop(q,'cancel_requested is null and id=$1',id,'pause'));return this.job(user,id);}
  /** Continues from the saved checkpoint: finished products are skipped and stored media is not duplicated. */
  async resume(user:string,id:string){
   return this.db.tx(async q=>{
    const limits=await this.limits(q,user);const job=await this.job(user,id,q);const project=await this.project(user,job.project_id,q,true);
-   if((activeStatuses as readonly string[]).includes(job.status))return job;
+   if((activeStatuses as readonly string[]).includes(job.status)){
+    // Resumed before the worker noticed the pause: the worker finds the request gone and carries on.
+    const [row]=await q.query(`update jobs set cancel_requested=null,reason=null,reason_code=null where id=$1 and cancel_requested='pause' returning *`,[id]);return (row as Job)||job;
+   }
    if(job.generation!==project.generation)throw new ApiError(409,'المنتج تغيّر بعد هذه المهمة؛ ابدأ بحثًا جديدًا');
    await this.room(q,user,limits.activeJobs);
    await q.query(`update discovered_products set inspect_status='pending' where job_id=$1 and inspect_status='error'`,[id]);

@@ -17,7 +17,7 @@ export function AccountPage({client}:{client:Client}){
 }
 
 const actions:Record<string,string>={'account.created':'إنشاء حساب','account.updated':'تعديل حساب','account.disabled':'إيقاف حساب','account.active':'تشغيل حساب','account.code_replaced':'كود جديد','project.deleted':'حذف مشروع','collection.on':'تشغيل الجمع التلقائي','collection.off':'إيقاف الجمع التلقائي'};
-const codes:Record<string,string>={completed:'اكتملت',partial:'نتيجة جزئية',failed:'فشلت',blocked:'المصدر محجوب',cancelled:'ملغاة'};
+const codes:Record<string,string>={completed:'اكتملت',partial:'نتيجة جزئية',failed:'فشلت',blocked:'المصدر محجوب',cancelled:'ملغاة',paused:'متوقفة مؤقتًا'};
 function Admin({client,me}:{client:Client;me:string}){
  const [data,setData]=useState<any>(null);const [error,setError]=useState('');const [name,setName]=useState('');const [code,setCode]=useState<{name:string;code:string}|null>(null);const [busy,setBusy]=useState(false);const [editing,setEditing]=useState('');const [renew,setRenew]=useState('');
  const load=useCallback(()=>client.get('/admin/overview').then(d=>{setData(d);setError('');}).catch(e=>setError(e.message)),[client]);

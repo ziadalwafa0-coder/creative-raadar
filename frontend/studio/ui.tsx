@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {AlertTriangle,Ban,CheckCircle2,CircleDashed,CircleSlash,Clock,Loader2,XCircle} from 'lucide-react';
+import {AlertTriangle,Ban,CheckCircle2,CircleDashed,CircleSlash,Clock,Loader2,PauseCircle,XCircle} from 'lucide-react';
 import {isActive,type Client,type JobStatus,type MatchClass} from './api';
 
 export const field='w-full min-h-11 px-3 py-2 rounded-lg bg-white border border-[#cfd9d4] focus:border-[#1f6f66] focus:outline-none focus:ring-2 focus:ring-[#1f6f66]/25';
@@ -7,11 +7,11 @@ export const primary='inline-flex items-center justify-center gap-2 min-h-11 px-
 export const secondary='inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-lg bg-white border border-[#cfd9d4] text-[#1d2b27] font-medium hover:bg-[#f0f5f3] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1f6f66]';
 export const card='bg-white border border-[#dfe7e3] rounded-xl';
 
-export const statusText:Record<JobStatus,string>={queued:'في الانتظار',searching:'يبحث عن المنتج',matching:'يطابق النتائج',collecting:'يجمع الميديا',validating:'يتحقق من الملفات',analyzing:'يحلل المراجعات',completed:'اكتملت',partial:'نتيجة جزئية',failed:'فشلت',blocked:'المصدر محجوب',cancelled:'ملغاة'};
-const tone:Record<string,[string,any]>={completed:['bg-emerald-50 text-emerald-800',CheckCircle2],partial:['bg-amber-50 text-amber-900',AlertTriangle],failed:['bg-red-50 text-red-800',XCircle],blocked:['bg-red-50 text-red-800',Ban],cancelled:['bg-slate-100 text-slate-700',CircleSlash],queued:['bg-sky-50 text-sky-900',Clock]};
+export const statusText:Record<JobStatus,string>={queued:'في الانتظار',searching:'يبحث عن المنتج',matching:'يطابق النتائج',collecting:'يجمع الميديا',validating:'يتحقق من الملفات',analyzing:'يحلل المراجعات',completed:'اكتملت',partial:'نتيجة جزئية',failed:'فشلت',blocked:'المصدر محجوب',cancelled:'ملغاة',paused:'متوقفة مؤقتًا'};
+const tone:Record<string,[string,any]>={completed:['bg-emerald-50 text-emerald-800',CheckCircle2],partial:['bg-amber-50 text-amber-900',AlertTriangle],failed:['bg-red-50 text-red-800',XCircle],blocked:['bg-red-50 text-red-800',Ban],cancelled:['bg-slate-100 text-slate-700',CircleSlash],paused:['bg-slate-100 text-slate-700',PauseCircle],queued:['bg-sky-50 text-sky-900',Clock]};
 export function StatusBadge({status,cancelling}:{status:JobStatus;cancelling?:boolean}){
  const [color,Icon]=tone[status]||['bg-sky-50 text-sky-900',Loader2];
- return <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap ${color}`}><Icon aria-hidden className={`size-4 ${isActive(status)&&status!=='queued'?'animate-spin motion-reduce:animate-none':''}`}/>{cancelling?'جارٍ الإلغاء':statusText[status]}</span>;
+ return <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap ${color}`}><Icon aria-hidden className={`size-4 ${isActive(status)&&status!=='queued'?'animate-spin motion-reduce:animate-none':''}`}/>{cancelling?'جارٍ الإيقاف':statusText[status]}</span>;
 }
 export const matchText:Record<MatchClass,string>={exact:'تطابق تام',close:'تطابق قريب',unverified:'لم نتأكد',related:'مشابه وليس نفسه',rejected:'مرفوض'};
 const matchTone:Record<MatchClass,string>={exact:'bg-emerald-50 text-emerald-800',close:'bg-teal-50 text-teal-800',unverified:'bg-amber-50 text-amber-900',related:'bg-slate-100 text-slate-700',rejected:'bg-red-50 text-red-800'};

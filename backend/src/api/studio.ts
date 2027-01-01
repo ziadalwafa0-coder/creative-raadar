@@ -81,7 +81,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   const b=(req.body||{}) as any;if(!['exact','discovery'].includes(b.mode))throw bad('وضع البحث غير معروف');
   const count=(v:unknown,label:string)=>{const n=Number(v??0);if(!Number.isInteger(n)||n<0||n>100)throw bad(`${label}: من 1 إلى 100`);return n;};
   const videos=count(b.videos,'عدد الفيديوهات'),images=count(b.images,'عدد الصور');if(!videos&&!images)throw bad('اختر عدد فيديوهات أو صور');
-  const list=b.markets===undefined?undefined:Array.isArray(b.markets)&&b.markets.length&&b.markets.length<=9&&b.markets.every((m:unknown)=>typeof m==='string'&&Object.hasOwn(markets,m))?[...new Set(b.markets)]:null;if(list===null)throw bad('اختر متجرًا واحدًا على الأقل من القائمة');
+  const list=b.markets===undefined?undefined:Array.isArray(b.markets)&&b.markets.length&&b.markets.length<=Object.keys(markets).length&&b.markets.every((m:unknown)=>typeof m==='string'&&Object.hasOwn(markets,m))?[...new Set(b.markets)]:null;if(list===null)throw bad('اختر متجرًا واحدًا على الأقل من القائمة');
   if(b.matchLevel!==undefined&&!Object.hasOwn(collected,b.matchLevel))throw bad('درجة التطابق غير معروفة');
   await adapter.refresh?.(db);
   const job=await store.createJob(user(req),param(req),{mode:b.mode,source:adapter.id,videos,images,input:{markets:b.mode==='discovery'?list:undefined,matchLevel:b.matchLevel,skipSeen:b.skipSeen===true},idempotencyKey:b.requestId?id(b.requestId):undefined});
@@ -105,7 +105,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  });
  app.get('/jobs/:id/export',async(req,reply)=>{
   const job=await store.job(user(req),param(req));const format=(req.query as any).format;if(format!=='csv'&&format!=='html')throw bad('صيغة غير معروفة');
-  const media=await db.query(`select m.*,p.title as product_title,p.url as product_url from media_references m left join discovered_products p on p.job_id=m.job_id and p.marketplace=m.marketplace and p.asin=m.asin where m.job_id=$1 and m.playback_status<>'invalid' order by ${byMatch('m.')},m.created_at,m.id`,[job.id]);
+  const media=await db.query(`select m.*,p.title as product_title,p.url as product_url,p.image_url as product_image from media_references m left join discovered_products p on p.job_id=m.job_id and p.marketplace=m.marketplace and p.asin=m.asin where m.job_id=$1 and m.playback_status<>'invalid' order by ${byMatch('m.')},m.created_at,m.id`,[job.id]);
   const [project]=await db.query('select name from projects where id=$1',[job.project_id]);
   return reply.type(format==='csv'?'text/csv; charset=utf-8':'text/html; charset=utf-8').header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'").header('Content-Disposition',`attachment; filename="creative-radaar-results.${format}"`).send(format==='csv'?toCsv(media):resultsHtml(project.name,job,media));
  });
@@ -121,6 +121,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   const strip=({user_id,...r}:any)=>r;return {products:products.map(strip),media:media.map(strip),attempts};
  });
  app.post('/jobs/:id/cancel',async req=>publicJob(await store.cancel(user(req),param(req))));
+ app.post('/jobs/:id/pause',async req=>publicJob(await store.pause(user(req),param(req))));
  app.post('/jobs/:id/resume',async req=>publicJob(await store.resume(user(req),param(req))));
  /** The user vouches for a product we could not verify; only then is its media collected. */
  app.post('/jobs/:id/products/:pid/confirm',async req=>{

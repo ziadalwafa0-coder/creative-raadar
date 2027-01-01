@@ -5,7 +5,7 @@ import {activeStatuses,LeaseLost,type Job,type JobStatus} from './store.ts';
 import {ImportAdapter,productUrl,refusalCodes,type SourceAdapter,type SourceProduct,type SourceReview} from '../sources/adapter.ts';
 import {classifyProduct,collected,type MatchLevel,type MatchResult} from '../matching/match.ts';
 import {compareSignatures,imageSignature,visionFailed,type ImageSignature,type VisionResult} from '../matching/vision.ts';
-import {familyOf,searchPhrase} from '../matching/families.ts';
+import {familyOf,searchPhrases} from '../matching/families.ts';
 import {fetchImage,probeMedia,type ProbeResult} from '../media.ts';
 import {mineReviews} from '../insights/mine.ts';
 import {buildAngles} from '../insights/angles.ts';
@@ -91,7 +91,7 @@ export class Worker {
   const beat=async()=>{
    const elapsed=Date.now()-since;since=Date.now();
    const [row]=await db.query(`update jobs set lease_expires_at=now()+make_interval(secs=>$3),active_ms=active_ms+$4 where id=$1 and lease_token=$2 returning cancel_requested,active_ms`,[job.id,job.lease_token,o.leaseMs/1000,elapsed]);
-   if(!row)controller.abort('lost');else if(row.cancel_requested)controller.abort('cancel');else if(row.active_ms>o.timeoutMs)controller.abort('timeout');
+   if(!row)controller.abort('lost');else if(row.cancel_requested)controller.abort('cancel');else if(row.active_ms>o.timeoutMs*(Math.max(job.want_videos,job.want_images)>50?2:1))controller.abort('timeout');
   };
   const heart=setInterval(()=>{void beat().catch(error=>o.log('warn','heartbeat failed',{job:job.id,error:String(error)}));},Math.max(50,Math.min(5000,o.leaseMs/3)));
   const event=(level:string,code:string,message:string)=>guarded(q=>q.query('insert into job_events(job_id,level,code,message) values($1,$2,$3,$4)',[job.id,level,code,message]));
@@ -115,7 +115,7 @@ export class Worker {
    if(adapter.id==='import')return call();
    signal.throwIfAborted();
    const [row]=await guarded(async q=>{await count(q,job.user_id,0,1);return q.query('update jobs set source_requests=source_requests+1 where id=$1 returning source_requests',[job.id]);});
-   if(row.source_requests>o.maxSourceRequests)throw new SourceError('RATE_LIMITED',`وصلت المهمة لحد ${o.maxSourceRequests} طلب للمصدر، وهو سقف لحماية التكلفة`);
+   if(row.source_requests>maxRequests)throw new SourceError('RATE_LIMITED',`وصلت المهمة لحد ${maxRequests} طلب للمصدر، وهو سقف لحماية التكلفة`);
    const began=Date.now();const note=(outcome:string,items=0)=>guarded(q=>q.query('insert into source_attempts(job_id,marketplace,operation,target,outcome,items,ms) values($1,$2,$3,$4,$5,$6,$7)',[job.id,market,operation,target.slice(0,200),outcome,items,Date.now()-began]));
    let result:T;
    try{result=await call();}catch(error){signal.throwIfAborted();await note(error instanceof SourceError?error.code.toLowerCase():'error');throw error;}
@@ -127,6 +127,8 @@ export class Worker {
   let current=job.marketplace;const open:Marketplace[]=[];
   const asked:Marketplace[]=job.mode==='discovery'&&job.input?.markets?.length?job.input.markets.filter((m:string)=>Object.hasOwn(allMarkets,m)):[job.marketplace];
   const level:MatchLevel=Object.hasOwn(collected,job.input?.matchLevel)?job.input.matchLevel:'near';const again=job.input?.skipSeen===true;
+  // A large target needs more pages; the ceiling still protects the source and the cost.
+  const scale=Math.max(job.want_videos,job.want_images)>50?2:1,maxRequests=o.maxSourceRequests*scale,maxProducts=o.maxProducts*scale;
   try{
    if(job.crashes>5)return await finish('failed','CRASH_LOOP','توقفت المهمة أكثر من مرة بشكل غير متوقع');
    if(job.cancel_requested){controller.abort('cancel');signal.throwIfAborted();}
@@ -192,7 +194,7 @@ export class Worker {
     while((job.mode==='import'||(await wants()).any)){
      signal.throwIfAborted();
      const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);
-     if(n>=o.maxProducts&&job.mode==='discovery')return;
+     if(n>=maxProducts&&job.mode==='discovery')return;
      const [product]=await db.query(`select * from discovered_products where job_id=$1 and inspect_status='pending' and (user_confirmed or match_class=any($2::text[])) and marketplace=any($3::text[])
       order by user_confirmed desc,array_position($2::text[],match_class) nulls last,match_score desc,ratings_count desc,position limit 1`,[job.id,collected[level],job.mode==='import'?[job.marketplace]:open]);
      if(!product)return;
@@ -204,13 +206,13 @@ export class Worker {
    // Every marketplace is searched one page at a time before collecting, so the best matches come first wherever they are.
    const state=job.checkpoint.markets||={[job.marketplace]:{page:job.checkpoint.page||0,done:Boolean(job.checkpoint.searchDone)}};
    while(!job.checkpoint.searchDone&&(await wants()).any){
-    const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);if(n>=o.maxProducts)break;
+    const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);if(n>=maxProducts)break;
     const waitingMarkets=open.filter(m=>!state[m]?.done);if(!waitingMarkets.length)break;const round=Math.min(...waitingMarkets.map(m=>state[m]?.page||0))+1;
     for(const market of waitingMarkets.filter(m=>(state[m]?.page||0)<round)){
      current=market;await stage('searching');await progress({current:null,searchPage:round,market});
-     const phrase=searchPhrase(profile.searchQuery,profile.family,market);
+     const phrases=searchPhrases(profile.searchQuery,profile.family,market).slice(0,level==='exact'?1:undefined);const was=state[market];const which=was?.phrase??0,at=(was?.at??was?.page??0)+1;const phrase=phrases[which];
      let found:{products:SourceProduct[];hasMore:boolean};
-     try{found=await request('search',market,`${phrase}#${round}`,()=>adapter.search(phrase,market,round,signal),v=>[v.products.length]);}
+     try{found=await request('search',market,`${phrase}#${at}`,()=>adapter.search(phrase,market,at,signal),v=>[v.products.length]);}
      catch(error){
       // An unreadable results page costs this marketplace only; a refusal still ends the job below.
       if(open.length<2||!(error instanceof SourceError)||!['PARSE_EMPTY','NOT_FOUND'].includes(error.code))throw error;
@@ -225,7 +227,9 @@ export class Worker {
      }
      await guarded(async q=>{
       let i=0;for(const [p,m]of judged)await saveProduct(q,market,p,m,round*1000+open.indexOf(market)*100+i++);
-      state[market]={page:round,done:!found.hasMore||!found.products.length||round>=o.maxSearchPages};
+      // This wording is used up: go on to the next one, and close the marketplace after the last.
+      const ended=!found.hasMore||!found.products.length||at>=o.maxSearchPages;
+      state[market]={page:round,phrase:ended?which+1:which,at:ended?0:at,done:ended&&which+1>=phrases.length};
       await checkpoint(q,{markets:state,searchDone:open.every(m=>state[m]?.done)});
      });
      await progress();
@@ -251,7 +255,10 @@ export class Worker {
      o.log('warn','lease lost',{job:job.id});return;
     }
     if(why==='shutdown'){await guarded(q=>q.query(`update jobs set status='queued',${release} where id=$1`,[job.id]));return;}
-    if(why==='cancel'){const [r]=await db.query('select cancel_requested from jobs where id=$1',[job.id]);return await finish('cancelled',r.cancel_requested==='superseded'?'SUPERSEDED':'CANCELLED',r.cancel_requested==='superseded'?'توقفت لأن المنتج تغيّر. نتائجها محفوظة في الأرشيف.':'ألغيت المهمة. ما جُمع قبل الإلغاء محفوظ.');}
+    if(why==='cancel'){const [r]=await db.query('select cancel_requested from jobs where id=$1',[job.id]);
+     if(!r.cancel_requested){await guarded(q=>q.query(`update jobs set status='queued',${release} where id=$1`,[job.id]));return;}
+     if(r.cancel_requested==='pause')return await finish('paused','PAUSED','أوقفت المهمة مؤقتًا. اضغط استكمال لتبدأ من نفس النقطة.');
+     return await finish('cancelled',r.cancel_requested==='superseded'?'SUPERSEDED':'CANCELLED',r.cancel_requested==='superseded'?'توقفت لأن المنتج تغيّر. نتائجها محفوظة في الأرشيف.':'ألغيت المهمة. ما جُمع قبل الإلغاء محفوظ.');}
     const c=await counts();const kept=c.videos+c.images+c.reviews>0;
     if(kept)await this.analyzeSaved(job,guarded);
     if(why==='timeout')return await finish(kept?'partial':'failed','TIMEOUT','انتهى الوقت المسموح للمهمة. يمكنك استكمالها من حيث توقفت.');
