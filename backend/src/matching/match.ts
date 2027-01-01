@@ -6,8 +6,9 @@ export type MatchClass='exact'|'close'|'related'|'rejected'|'unverified';
 /** ok: true = confirmed, false = contradicts, null = could not be checked. */
 export interface MatchReason {ok:boolean|null;text:string}
 export interface MatchResult {class:MatchClass;score:number;reasons:MatchReason[]}
-/** Only these are collected automatically. Anything else needs the user's own confirmation. */
-export const collectable=(c:MatchClass)=>c==='exact'||c==='close';
+export type MatchLevel='exact'|'near'|'similar';
+/** What each level collects without asking. "similar" is the user's own request to include look-alikes; each result still shows its class. */
+export const collected:Record<MatchLevel,MatchClass[]>={exact:['exact'],near:['exact','close'],similar:['exact','close','unverified','related']};
 
 const stop=new Set('the and with for new mini micro portable electric rechargeable wireless cordless inch black white pack pcs of in to a'.split(' '));
 const words=(text:string)=>new Set((text.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!stop.has(w)).map(w=>w.replace(/(?<=[a-z]{3})s$/,'')));
@@ -21,7 +22,7 @@ const flags:[keyof Attributes,string][]=[['cover','الغطاء'],['wheels','ا�
 
 export function classifyProduct(profile:ProductProfile,title:string,vision?:VisionResult):MatchResult {
  const reasons:MatchReason[]=[];const wanted=profile.attributes,found=readAttributes(title);
- let rejected=false,variation=false,unknown=0,confirmed=0;
+ let rejected=false,variation=false,unknown=0,confirmed=0,sku=false;
  const wantedFamily=profile.family,titleFamily=familyOf(title);
  if(isAccessory(title)&&!isAccessory(profile.searchQuery)){rejected=true;reasons.push({ok:false,text:'قطعة غيار أو ملحق وليس المنتج نفسه'});}
  if(wantedFamily){
@@ -37,7 +38,7 @@ export function classifyProduct(profile:ProductProfile,title:string,vision?:Visi
  for(const [key,label]of hard){
   if(wanted[key]===undefined)continue;
   if(key==='model'){
-   if(title.toLowerCase().replace(/[^a-z0-9]/g,'').includes(String(wanted.model).toLowerCase().replace(/[^a-z0-9]/g,''))){confirmed++;reasons.push({ok:true,text:`الموديل ${wanted.model} مذكور`});}
+   if(title.toLowerCase().replace(/[^a-z0-9]/g,'').includes(String(wanted.model).toLowerCase().replace(/[^a-z0-9]/g,''))){confirmed++;sku=true;reasons.push({ok:true,text:`الموديل ${wanted.model} مذكور`});}
    else if(found.model){rejected=true;reasons.push({ok:false,text:`موديل مختلف: ${found.model} بدل ${wanted.model}`});}
    else{unknown++;reasons.push({ok:null,text:`الموديل ${wanted.model} غير مذكور في العنوان`});}
   }else if(found[key]===undefined){unknown++;reasons.push({ok:null,text:`${label} غير مذكور في العنوان`});}
@@ -63,10 +64,15 @@ export function classifyProduct(profile:ProductProfile,title:string,vision?:Visi
  let result:MatchClass;
  if(rejected)result='rejected';
  else if(variation)result='related';
- else if(vision?.verdict==='same')result=unknown?'close':'exact';
+ else if(vision?.verdict==='same')result=sku&&!unknown?'exact':'close'; // A matching photo alone never proves the same SKU: listings share photos.
  else if(vision)result='unverified';
  else result=unknown?'unverified':'close';
  const checked=confirmed+unknown;
- const score=result==='rejected'?0:Math.round(Math.min(result==='exact'?98:result==='close'?90:result==='related'?55:65,50+(checked?25*confirmed/checked:15)+(vision?.verdict==='same'?23:0)));
+ let score=50+(checked?25*confirmed/checked:15)+(vision?.verdict==='same'?23:0);
+ if(vision?.similarity!==undefined){
+  // Orders candidates inside their class; it is not evidence, so it never moves one to a better class.
+  score=score*0.5+vision.similarity*50;reasons.push({ok:null,text:`تشابه الشكل ${Math.round(vision.similarity*100)}٪ حسب نموذج صور محلي، للترتيب فقط`});
+ }
+ score=result==='rejected'?0:Math.round(Math.max(1,Math.min(result==='exact'?98:result==='close'?90:result==='related'?55:65,score)));
  return {class:result,score,reasons};
 }

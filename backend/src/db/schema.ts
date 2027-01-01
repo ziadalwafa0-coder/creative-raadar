@@ -66,6 +66,12 @@ export const schema=[
   name text not null, hypothesis text not null, variable text not null default '', status text not null default 'planned',
   metrics jsonb not null default '{}', learning text not null default '', created_at timestamptz not null default now(), updated_at timestamptz not null default now())`,
 `create table if not exists source_state(source text not null, marketplace text not null, blocked_until timestamptz not null, code text not null, reason text not null, primary key(source, marketplace))`,
+`create table if not exists source_attempts(
+  id bigserial primary key, job_id uuid not null references jobs(id), at timestamptz not null default now(),
+  marketplace text not null, operation text not null, target text not null, outcome text not null, items int not null default 0, ms int not null default 0)`,
+`create index if not exists source_attempts_job on source_attempts(job_id, id)`,
+`alter table media_references add column if not exists http_status int`,
+`alter table media_references add column if not exists content_type text`,
 // Supabase exposes the public schema through its REST API; without policies, RLS closes these tables to everyone but the backend.
-...['users','revoked_sessions','projects','product_images','product_profiles','jobs','job_events','discovered_products','media_references','reviews','review_insights','angles','creative_briefs','experiments','source_state'].map(table=>`alter table ${table} enable row level security`),
+...['users','revoked_sessions','projects','product_images','product_profiles','jobs','job_events','discovered_products','media_references','reviews','review_insights','angles','creative_briefs','experiments','source_state','source_attempts'].map(table=>`alter table ${table} enable row level security`),
 ];

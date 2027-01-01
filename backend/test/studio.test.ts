@@ -155,7 +155,7 @@ test('matching rejects conflicts, states doubt and never promotes a failed visio
  const same={verdict:'same',note:''} as const;
  assert.equal(match('جزامة ٩ دور بغطاء','6-Tier Shoe Rack with Cover',same),'rejected');assert.equal(match('مكواة محمولة','Portable Hair Dryer',same),'rejected');assert.equal(match('مكواة محمولة','Flat Iron Hair Straightener'),'rejected');
  assert.equal(match('ستاند ملابس','9 Tier Shoe Rack'),'rejected');assert.equal(match('Water Flosser','Replacement Tips for Water Flosser'),'rejected');assert.equal(match('فرشة تنظيف','Hair Brush'),'rejected');
- assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack'),'unverified');assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack with Cover'),'close');assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack with Cover',same),'exact');
+ assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack'),'unverified');assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack with Cover'),'close');assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack with Cover',same),'close','a shared listing photo is not proof of the same SKU');assert.equal(match('Portable Iron XK-250','Portable Iron XK-250 Travel',same),'exact');
  assert.equal(match('جزامة ٩ دور بغطاء','9 Tier Shoe Rack with Cover',visionFailed('x')),'unverified');assert.equal(match('Black Water Flosser','White Water Flosser'),'related');
 });
 test('image signatures accept the same photo re-encoded and refuse a different one',async()=>{

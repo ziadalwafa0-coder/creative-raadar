@@ -29,6 +29,19 @@ export function toMarkdown(r:Report):string {
 /** Leading =,+,-,@ would run as a formula when the file is opened in a spreadsheet. */
 const csv=(v:unknown)=>{const s=line(v);return `"${(/^[=+\-@]/.test(s)?"'"+s:s).replace(/"/g,'""')}"`;};
 export function toCsv(media:any[]):string {
- const cols=['kind','marketplace','asin','review_id','title','rating','review_date','source_url','url','match_class','match_score','playback_status','rights'];
+ const cols=['kind','marketplace','asin','product_title','review_id','title','rating','review_date','source_url','url','match_class','match_score','playback_status','http_status','content_type','rights'];
  return '\ufeff'+[cols.join(','),...media.map(m=>cols.map(c=>csv(m[c])).join(','))].join('\r\n');
+}
+
+const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+const link=(url:unknown,label:string)=>/^https:\/\//.test(String(url))?`<a href="${esc(url)}" rel="noreferrer">${esc(label)}</a>`:'';
+const level:Record<string,string>={exact:'تطابق تام',close:'تطابق قريب',unverified:'مشابه، لم نتأكد',related:'مشابه وليس نفسه'};
+/** Links and facts only: no copied video, no reviewer name. */
+export function resultsHtml(name:string,job:any,media:any[]):string {
+ const videos=media.filter(m=>m.kind==='video').length;
+ return `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(name)}</title><style>body{font:16px/1.7 system-ui,sans-serif;margin:24px;color:#1d2b27}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d3ddd8;padding:8px;text-align:right;vertical-align:top}th{background:#eef3f0}div{overflow-x:auto}</style>
+<h1>${esc(name)}</h1><p>فيديوهات العملاء المثبتة: ${videos}${job.want_videos?` من ${job.want_videos} مطلوبة`:''}. الروابط للاطلاع، ولا يُستخدم أي فيديو في إعلان بدون ترخيص.</p>${job.reason?`<p>${esc(job.reason)}</p>`:''}
+<div><table><thead><tr><th>النوع</th><th>المنتج</th><th>المتجر</th><th>ASIN</th><th>رقم المراجعة</th><th>التطابق</th><th>الروابط</th><th>فحص الملف</th></tr></thead><tbody>
+${media.map(m=>`<tr><td>${m.kind==='video'?'فيديو':'صورة'}</td><td>${esc(m.product_title)}</td><td>${esc(m.marketplace)}</td><td>${esc(m.asin)}</td><td>${esc(m.review_id)}</td><td>${level[m.match_class]||''} (${m.match_score})</td><td>${link(m.source_url,'المراجعة')} ${link(m.url,'الملف')}</td><td>${m.playback_status==='playable'?'ملف ميديا صحيح':'لم يتأكد'}${m.http_status?`، HTTP ${m.http_status}`:''}</td></tr>`).join('\n')}
+</tbody></table></div></html>`;
 }

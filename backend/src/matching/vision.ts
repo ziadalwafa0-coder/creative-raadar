@@ -2,7 +2,9 @@ import sharp from 'sharp';
 
 /** Compact description of a product photo: 64-bit gradient hash plus a 4x4 colour grid, after trimming the plain border. */
 export interface ImageSignature {hash:string;colors:number[];contrast:number}
-export interface VisionResult {verdict:'same'|'inconclusive'|'failed';structure?:number;color?:number;note:string}
+export interface VisionResult {verdict:'same'|'inconclusive'|'failed';structure?:number;color?:number;note:string;
+ /** 0 to 1 from the optional local model: how alike two photos look, not whether they show the same product. */
+ similarity?:number}
 
 export async function imageSignature(bytes:Uint8Array):Promise<ImageSignature> {
  const base=sharp(bytes,{limitInputPixels:40_000_000}).rotate().flatten({background:'#fff'});

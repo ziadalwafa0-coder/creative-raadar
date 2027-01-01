@@ -3,11 +3,13 @@ import type {FastifyInstance,FastifyRequest} from 'fastify';
 import {Store,ApiError,type Job} from '../jobs/store.ts';
 import type {SourceAdapter} from '../sources/adapter.ts';
 import {parseImport} from '../sources/adapter.ts';
+import {readSavedPage} from '../sources/product-page.ts';
+import {collected} from '../matching/match.ts';
 import {interpretInput,type ProductInput} from '../product/profile.ts';
 import {imageSignature} from '../matching/vision.ts';
 import {produce} from '../insights/factory.ts';
-import {toCsv,toMarkdown,type Report} from '../insights/export.ts';
-import {markets,type Marketplace} from '../types.ts';
+import {resultsHtml,toCsv,toMarkdown,type Report} from '../insights/export.ts';
+import {markets,SourceError,type Marketplace} from '../types.ts';
 import {safeMediaUrl} from '../utils.ts';
 import type {createAuth} from '../auth.ts';
 
@@ -15,6 +17,7 @@ const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const bad=(message:string)=>new ApiError(400,message);
 const id=(v:unknown)=>{if(typeof v!=='string'||!uuid.test(v))throw bad('معرّف غير صالح');return v;};
 const str=(v:unknown,max:number,label:string,min=0)=>{const s=typeof v==='string'?v.trim():'';if(s.length>max||s.length<min)throw bad(`${label}: ${min?`من ${min} إلى`:'بحد أقصى'} ${max} حرف`);return s;};
+const byMatch=(t='')=>`case ${t}match_class when 'exact' then 0 when 'close' then 1 when 'unverified' then 2 when 'related' then 3 else 4 end,${t}match_score desc`;
 export const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
 export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth:ReturnType<typeof createAuth>;adapter:SourceAdapter;workerActive:boolean}){
@@ -34,7 +37,7 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   req.log.error({errorType:error?.name,message:error?.message},'studio request failed');return reply.code(500).send({error:'حدث خطأ في السيرفر',code:'INTERNAL'});
  });
  const user=(req:FastifyRequest)=>(req as any).user as string;const param=(req:FastifyRequest,name='id')=>id((req.params as any)[name]);
- const publicJob=(j:Job)=>{const {lease_token,input,user_id,...rest}=j as any;return {...rest,lease_owner:undefined,cancelling:Boolean(j.cancel_requested&&!j.finished_at)};};
+ const publicJob=(j:Job)=>{const {lease_token,input,user_id,...rest}=j as any;return {...rest,lease_owner:undefined,markets:input?.markets?.length?input.markets:[j.marketplace],match_level:input?.matchLevel||'near',skip_seen:input?.skipSeen===true,cancelling:Boolean(j.cancel_requested&&!j.finished_at)};};
 
  app.get('/status',async()=>({
   database:db.kind,durable:db.durable,worker:options.workerActive,source:{id:adapter.id,label:adapter.label,markets:Object.fromEntries(Object.keys(markets).map(m=>[m,adapter.status(m as Marketplace)]))}}));
@@ -76,16 +79,32 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
   const b=(req.body||{}) as any;if(!['exact','discovery'].includes(b.mode))throw bad('وضع البحث غير معروف');
   const count=(v:unknown,label:string)=>{const n=Number(v??0);if(!Number.isInteger(n)||n<0||n>50)throw bad(`${label}: من 1 إلى 50`);return n;};
   const videos=count(b.videos,'عدد الفيديوهات'),images=count(b.images,'عدد الصور');if(!videos&&!images)throw bad('اختر عدد فيديوهات أو صور');
-  const job=await store.createJob(user(req),param(req),{mode:b.mode,source:adapter.id,videos,images,idempotencyKey:b.requestId?id(b.requestId):undefined});
+  const list=b.markets===undefined?undefined:Array.isArray(b.markets)&&b.markets.length&&b.markets.length<=9&&b.markets.every((m:unknown)=>typeof m==='string'&&Object.hasOwn(markets,m))?[...new Set(b.markets)]:null;if(list===null)throw bad('اختر متجرًا واحدًا على الأقل من القائمة');
+  if(b.matchLevel!==undefined&&!Object.hasOwn(collected,b.matchLevel))throw bad('درجة التطابق غير معروفة');
+  const job=await store.createJob(user(req),param(req),{mode:b.mode,source:adapter.id,videos,images,input:{markets:b.mode==='discovery'?list:undefined,matchLevel:b.matchLevel,skipSeen:b.skipSeen===true},idempotencyKey:b.requestId?id(b.requestId):undefined});
   return reply.code(202).send(publicJob(job));
  });
  app.post('/projects/:id/import',{bodyLimit:3*1024*1024},async(req,reply)=>{
   const b=(req.body||{}) as any;const profile=await store.currentProfile(user(req),param(req));if(!profile)throw new ApiError(409,'أدخل المنتج أولًا');
   if(b.confirmRights!==true)throw bad('أكد أن لديك حق استخدام هذه البيانات للتحليل');
-  const {items,errors}=parseImport(b.items,profile.input.marketplace,profile.input.asin);
+  const market=(b.marketplace??profile.input.marketplace) as Marketplace;if(!Object.hasOwn(markets,market))throw bad('المتجر غير معروف');
+  const {items,errors}=parseImport(b.items,market,profile.input.asin);
   if(errors.length)throw new ApiError(422,errors.slice(0,8).join(' — '),'IMPORT_INVALID');
-  const job=await store.createJob(user(req),param(req),{mode:'import',source:'import',videos:0,images:0,input:{items},idempotencyKey:b.requestId?id(b.requestId):undefined});
+  const job=await store.createJob(user(req),param(req),{mode:'import',source:'import',videos:0,images:0,marketplace:market,input:{items},idempotencyKey:b.requestId?id(b.requestId):undefined});
   return reply.code(202).send(publicJob(job));
+ });
+ /** Reads a product page the user saved in their own browser. Nothing is stored and nothing is fetched here. */
+ app.addContentTypeParser('text/html',{parseAs:'string',bodyLimit:8*1024*1024},(_req,body,done)=>done(null,body));
+ app.post('/read-page',{bodyLimit:8*1024*1024,config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async req=>{
+  if(typeof req.body!=='string')throw bad('ارفع ملف HTML');
+  try{const p=readSavedPage(req.body);return {asin:p.asin,market:p.market,title:p.title,excluded:p.excluded,items:p.reviews.map(r=>({asin:p.asin,...(r.asin!==p.asin?{asin:r.asin}:{}),productTitle:p.title,reviewId:r.id,title:r.title,body:r.body,rating:r.rating,date:r.date,sourceUrl:r.sourceUrl,videos:r.videos,images:r.images})).filter(r=>r.videos.length||r.images.length||r.body)};}
+  catch(error){if(error instanceof SourceError)throw new ApiError(422,error.message,error.code);throw error;}
+ });
+ app.get('/jobs/:id/export',async(req,reply)=>{
+  const job=await store.job(user(req),param(req));const format=(req.query as any).format;if(format!=='csv'&&format!=='html')throw bad('صيغة غير معروفة');
+  const media=await db.query(`select m.*,p.title as product_title,p.url as product_url from media_references m left join discovered_products p on p.job_id=m.job_id and p.marketplace=m.marketplace and p.asin=m.asin where m.job_id=$1 and m.playback_status<>'invalid' order by ${byMatch('m.')},m.created_at,m.id`,[job.id]);
+  const [project]=await db.query('select name from projects where id=$1',[job.project_id]);
+  return reply.type(format==='csv'?'text/csv; charset=utf-8':'text/html; charset=utf-8').header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'").header('Content-Disposition',`attachment; filename="creative-radaar-results.${format}"`).send(format==='csv'?toCsv(media):resultsHtml(project.name,job,media));
  });
  app.get('/jobs/:id',async req=>{
   const job=await store.job(user(req),param(req));const after=Number((req.query as any).after)||0;
@@ -93,9 +112,10 @@ export async function studioRoutes(app:FastifyInstance,options:{store:Store;auth
  });
  app.get('/jobs/:id/results',async req=>{
   const job=await store.job(user(req),param(req));
-  const products=await db.query(`select * from discovered_products where job_id=$1 order by case match_class when 'exact' then 0 when 'close' then 1 when 'unverified' then 2 when 'related' then 3 else 4 end,match_score desc,ratings_count desc`,[job.id]);
-  const media=await db.query('select * from media_references where job_id=$1 order by created_at,id',[job.id]);
-  const strip=({user_id,...r}:any)=>r;return {products:products.map(strip),media:media.map(strip)};
+  const products=await db.query(`select * from discovered_products where job_id=$1 order by ${byMatch()},ratings_count desc`,[job.id]);
+  const media=await db.query(`select * from media_references where job_id=$1 order by ${byMatch()},created_at,id`,[job.id]);
+  const attempts=await db.query('select marketplace,operation,outcome,count(*)::int as n from source_attempts where job_id=$1 group by 1,2,3 order by 1,2,3',[job.id]);
+  const strip=({user_id,...r}:any)=>r;return {products:products.map(strip),media:media.map(strip),attempts};
  });
  app.post('/jobs/:id/cancel',async req=>publicJob(await store.cancel(user(req),param(req))));
  app.post('/jobs/:id/resume',async req=>publicJob(await store.resume(user(req),param(req))));

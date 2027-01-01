@@ -1,4 +1,6 @@
+import {AmazonPagesAdapter} from './amazon-pages.ts';
 import {markets,SourceError,type Marketplace} from '../types.ts';
+import type {Excluded} from './product-page.ts';
 import {parseRatingsCount,safeMediaUrl,videoType} from '../utils.ts';
 
 /** What the background worker needs from any source of product and review data. Swapping the source changes nothing else. */
@@ -13,11 +15,15 @@ export interface SourceReview {
 }
 export interface ReviewPage {reviews:SourceReview[];nextCursor?:string;
  /** Media the source returned without proving a customer uploaded it: counted, never stored. */
- unattributed:number}
+ unattributed:number;
+ /** The same, broken down by reason, when the source can tell. */
+ excluded?:Excluded}
 export interface SourceStatus {state:'ready'|'blocked';code?:string;reason?:string}
 export interface SourceAdapter {
  readonly id:string;readonly label:string;
  status(market:Marketplace):SourceStatus;
+ /** Rules that can only be learned by asking the source, such as robots.txt. Called once per marketplace per run. */
+ prepare?(market:Marketplace,mode:'exact'|'discovery',signal:AbortSignal):Promise<SourceStatus>;
  search(query:string,market:Marketplace,page:number,signal:AbortSignal):Promise<{products:SourceProduct[];hasMore:boolean}>;
  product(asin:string,market:Marketplace,signal:AbortSignal):Promise<SourceProduct|null>;
  reviews(asin:string,market:Marketplace,cursor:string|null,signal:AbortSignal):Promise<ReviewPage>;
@@ -25,7 +31,7 @@ export interface SourceAdapter {
 export const isAsin=(v:unknown):v is string=>typeof v==='string'&&/^[A-Z0-9]{10}$/.test(v);
 export const productUrl=(asin:string,market:Marketplace)=>`https://${markets[market].host}/dp/${asin}`;
 /** Codes that mean "stop, do not try again on your own". */
-export const refusalCodes=new Set(['BLOCKED','CAPTCHA','LOGIN_WALL','RATE_LIMITED','CONFIG']);
+export const refusalCodes=new Set(['BLOCKED','CAPTCHA','LOGIN_WALL','RATE_LIMITED','CONFIG','ROBOTS']);
 
 /**
  * Direct Amazon access. Amazon offers no official API for customer review photos or videos, and its robots.txt
@@ -96,13 +102,13 @@ export class GatewayAdapter implements SourceAdapter {
 }
 const text=(v:unknown,max:number)=>typeof v==='string'&&v.trim()?v.trim().slice(0,max):undefined;
 
-export interface ImportItem extends SourceReview {productAsin:string}
+export interface ImportItem extends SourceReview {productAsin:string;productTitle?:string}
 /** Reviews and links the user supplied and declared their rights for. Needs no network and no provider. */
 export class ImportAdapter implements SourceAdapter {
  readonly id='import';readonly label='استيراد من المستخدم';
  constructor(private items:ImportItem[],private pageSize=25){}
  status():SourceStatus{return {state:'ready'};}
- asins(){return [...new Set(this.items.map(i=>i.productAsin))];}
+ products(){return [...new Map(this.items.map(i=>[i.productAsin,i.productTitle||`منتج ${i.productAsin}`]))].map(([asin,title])=>({asin,title}));}
  async search(){return {products:[],hasMore:false};}
  async product(asin:string,market:Marketplace):Promise<SourceProduct>{return {asin,title:'',url:productUrl(asin,market),ratingsCount:0};}
  async reviews(asin:string,_market:Marketplace,cursor:string|null):Promise<ReviewPage>{
@@ -132,7 +138,7 @@ export function parseImport(raw:unknown,market:Marketplace,defaultAsin?:string):
   if(rights!=='reference_only'&&!rightsNote)return fail('اكتب مصدر الملكية أو الترخيص');
   const rating=row.rating===undefined||row.rating===''?undefined:Number(row.rating);
   if(rating!==undefined&&!(rating>=1&&rating<=5))return fail('التقييم يجب أن يكون من 1 إلى 5');
-  items.push({productAsin:asin,asin,id:text(row.reviewId,80),title,body,rating,date:text(row.date,60),sourceUrl:isHttps(row.sourceUrl)?row.sourceUrl:productUrl(asin,market),videos,images,rights,rightsNote});
+  items.push({productAsin:asin,productTitle:text(row.productTitle,500),asin,id:text(row.reviewId,80),title,body,rating,date:text(row.date,60),sourceUrl:isHttps(row.sourceUrl)?row.sourceUrl:productUrl(asin,market),videos,images,rights,rightsNote});
  });
  return {items,errors};
 }
@@ -140,6 +146,7 @@ const isHttps=(v:unknown)=>{try{const u=new URL(String(v));return u.protocol==='
 
 /** STUDIO_SOURCE selects the source; nothing is contacted unless a provider is configured on purpose. */
 export function adapterFromEnv(env=process.env):SourceAdapter{
+ if(env.STUDIO_SOURCE==='amazon-pages')return new AmazonPagesAdapter({about:env.STUDIO_BOT_URL||undefined});
  if(env.STUDIO_SOURCE!=='gateway')return new DirectAmazonAdapter();
  const list=(env.STUDIO_PROVIDER_MARKETS||'').split(',').map(v=>v.trim()).filter(v=>Object.hasOwn(markets,v)) as Marketplace[];
  return new GatewayAdapter({url:env.STUDIO_PROVIDER_URL,key:env.STUDIO_PROVIDER_KEY,label:env.STUDIO_PROVIDER_LABEL,markets:list.length?list:undefined});

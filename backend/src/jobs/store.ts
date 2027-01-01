@@ -7,7 +7,7 @@ import {fingerprintOf} from '../product/profile.ts';
 
 export const activeStatuses=['queued','searching','matching','collecting','validating','analyzing'] as const;
 export type JobStatus=typeof activeStatuses[number]|'completed'|'partial'|'failed'|'blocked'|'cancelled';
-export interface Checkpoint {page?:number;searchDone?:boolean;prepared?:boolean}
+export interface Checkpoint {page?:number;searchDone?:boolean;prepared?:boolean;markets?:Partial<Record<Marketplace,{page:number;done:boolean}>>}
 export interface Job {
  id:string;user_id:string;project_id:string;profile_id:string;generation:number;fingerprint:string;marketplace:Marketplace;mode:'exact'|'discovery'|'import';
  asin:string|null;source:string;want_videos:number;want_images:number;input:any;status:JobStatus;reason_code:string|null;reason:string|null;
@@ -78,7 +78,7 @@ export class Store {
   return profile as undefined|{id:string;generation:number;fingerprint:string;input:any;profile:ProductProfile;image_id:string|null};
  }
 
- async createJob(user:string,projectId:string,options:{mode:Job['mode'];source:string;videos:number;images:number;input?:unknown;idempotencyKey?:string}){
+ async createJob(user:string,projectId:string,options:{mode:Job['mode'];source:string;videos:number;images:number;input?:unknown;idempotencyKey?:string;marketplace?:Marketplace}){
   return this.db.tx(async q=>{
    await this.project(user,projectId,q,true);const profile=await this.currentProfile(user,projectId,q);
    if(!profile)throw new ApiError(409,'أدخل المنتج أولًا');
@@ -92,7 +92,7 @@ export class Store {
    if(n>=5)throw new ApiError(429,'لديك 5 مهام نشطة. انتظر انتهاء إحداها أو ألغها','TOO_MANY_JOBS');
    const [job]=await q.query(`insert into jobs(id,user_id,project_id,profile_id,generation,fingerprint,marketplace,mode,asin,source,want_videos,want_images,input)
     values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
-    [id,user,projectId,profile.id,profile.generation,profile.fingerprint,profile.input.marketplace,options.mode,options.mode==='exact'?profile.input.asin:null,options.source,options.videos,options.images,JSON.stringify(options.input||{})]);
+    [id,user,projectId,profile.id,profile.generation,profile.fingerprint,options.marketplace||profile.input.marketplace,options.mode,options.mode==='exact'?profile.input.asin:null,options.source,options.videos,options.images,JSON.stringify(options.input||{})]);
    await q.query('update projects set updated_at=now() where id=$1',[projectId]);return job as Job;
   });
  }

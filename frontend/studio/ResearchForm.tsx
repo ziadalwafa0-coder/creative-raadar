@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ImagePlus,Search,X} from 'lucide-react';
-import {marketNames,shrinkImage,type ApiFailure,type Client,type Marketplace} from './api';
+import {marketNames,shrinkImage,type ApiFailure,type Client,type Marketplace,type MatchLevel} from './api';
 import {card,Field,field,Notice,primary,PrivateImage,secondary} from './ui';
 import {translateProductName,hasArabic} from '../translateProduct';
 import {suggestNames} from '../productVision';
@@ -12,6 +12,7 @@ type Target={projectId?:string;initial?:any};
 export function ResearchForm({client,status,projectId,initial}:{client:Client;status:any}&Target){
  const [name,setName]=useState(initial?.name||'');const [reference,setReference]=useState(initial?.reference||'');const [query,setQuery]=useState(initial?.searchQuery||'');const [market,setMarket]=useState<Marketplace>(initial?.marketplace||'amazon.com');
  const [kind,setKind]=useState('both');const [videos,setVideos]=useState(20);const [images,setImages]=useState(20);const [mode,setMode]=useState<'discovery'|'exact'>('discovery');
+ const [extra,setExtra]=useState<Marketplace[]>([]);const [level,setLevel]=useState<MatchLevel>('near');
  const [details,setDetails]=useState<Record<string,string>>(initial?.attributes||{});const [photo,setPhoto]=useState<Blob|null>(null);const [preview,setPreview]=useState('');const [strict,setStrict]=useState(true);const [kept,setKept]=useState<string>(initial?.imageId||'');
  const [guess,setGuess]=useState<{state:'idle'|'busy'|'done'|'failed';text?:string;options?:string[]}>({state:'idle'});
  const [busy,setBusy]=useState('');const [error,setError]=useState('');const [conflict,setConflict]=useState('');
@@ -44,7 +45,7 @@ export function ResearchForm({client,status,projectId,initial}:{client:Client;st
    if(strict&&(photo||kept))product.imageId=photo?await client.uploadImage(made.current,photo):kept;
    setBusy('نبدأ المهمة على السيرفر');
    await client.call('PUT',`/projects/${made.current}/product`,product);
-   await client.post(`/projects/${made.current}/jobs`,{mode:read.asin?mode:'discovery',...want,requestId:request.current});
+   await client.post(`/projects/${made.current}/jobs`,{mode:read.asin?mode:'discovery',...want,matchLevel:level,...(read.asin&&mode==='exact'?{}:{markets:[read.marketplace,...extra.filter(m=>m!==read.marketplace)]}),requestId:request.current});
    location.hash=`#/project/${made.current}/results`;if(projectId)location.reload();
   }catch(e){const f=e as ApiFailure;if(f.code==='CONFLICT')setConflict(f.message);else setError(f.message);}
   finally{setBusy('');}
@@ -73,6 +74,8 @@ export function ResearchForm({client,status,projectId,initial}:{client:Client;st
     <Field label="المطلوب"><select className={field} value={kind} onChange={e=>setKind(e.target.value)}><option value="both">فيديوهات وصور العملاء</option><option value="videos">فيديوهات العملاء فقط</option><option value="images">صور العملاء فقط</option></select></Field>
     {kind!=='images'&&<Field label="عدد الفيديوهات (1-50)"><input className={field} type="number" inputMode="numeric" min={1} max={50} value={videos||''} onChange={e=>setVideos(Number(e.target.value))}/></Field>}
     {kind!=='videos'&&<Field label="عدد الصور (1-50)"><input className={field} type="number" inputMode="numeric" min={1} max={50} value={images||''} onChange={e=>setImages(Number(e.target.value))}/></Field>}</div>
+   {!(hasReference&&mode==='exact')&&<><fieldset><legend className="font-medium mb-2">متاجر إضافية (اختياري)</legend><div className="flex flex-wrap gap-2">{(Object.keys(marketNames) as Marketplace[]).filter(m=>m!==market).map(m=><label key={m} className={`inline-flex items-center gap-2 min-h-11 px-3 rounded-lg border cursor-pointer ${extra.includes(m)?'border-[#1f6f66] bg-[#f0f7f4]':'border-[#dfe7e3]'}`}><input type="checkbox" className="size-4" checked={extra.includes(m)} onChange={e=>setExtra(e.target.checked?[...extra,m]:extra.filter(x=>x!==m))}/>{marketNames[m]}</label>)}</div></fieldset>
+    <Field label="درجة التطابق المقبولة" hint="كل نتيجة تظهر بدرجتها الحقيقية مهما كان اختيارك"><select className={field} value={level} onChange={e=>setLevel(e.target.value as MatchLevel)}><option value="exact">نفس الموديل بدليل صريح فقط</option><option value="near">نفس الموديل والقريب جدًا</option><option value="similar">أضف المنتجات المشابهة أيضًا</option></select></Field></>}
    <details className="border-t border-[#e8eeeb] pt-4"><summary className="cursor-pointer font-medium min-h-11 flex items-center">مواصفات تزيد دقة المطابقة</summary><div className="grid sm:grid-cols-2 gap-4 pt-2">{[['brand','البراند'],['model','الموديل'],['color','اللون (بالإنجليزية)'],['material','الخامة (بالإنجليزية)'],['dimensions','الأبعاد'],['pieces','عدد القطع']].map(([k,l])=><Field key={k} label={l}><input className={field} inputMode={k==='pieces'?'numeric':undefined} value={details[k]||''} onChange={e=>setDetails({...details,[k]:e.target.value})}/></Field>)}</div></details>
    {(photo||kept)&&<label className="flex gap-3 items-start"><input type="checkbox" checked={strict} onChange={e=>setStrict(e.target.checked)} className="mt-1.5 size-4"/><span>لا تجمع إلا لو الصورة متطابقة أو أكدت المنتج بنفسي<span className="block text-sm text-[#52635c]">لو ألغيتها، يعتمد البحث على الاسم والمواصفات فقط ولا تُحفظ الصورة.</span></span></label>}
   </section>

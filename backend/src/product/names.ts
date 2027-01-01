@@ -14,6 +14,10 @@ export function amazonProductName(raw:string):string|undefined {
   query=[tier?`${tier} Tier`:undefined,/خشب/.test(text)?'Wooden':/بامبو|خيزران/.test(text)?'Bamboo':undefined,'Shoe Rack',cover?'with Cover':undefined].filter(Boolean).join(' ');
  }else if(/(?:ستاند|حامل|منظم).*ملابس/.test(text)){
   query=[/زوجي|مزدوج|دبل|عمودين/.test(text)?'Double Rod':undefined,'Clothes Rack',wheels?'with Wheels':undefined].filter(Boolean).join(' ');
+ }else if(/(?:واقي|حامي).*(?:اسنان|فم)|جز.*اسنان/.test(text)){
+  query=/رياض|ملاكم/.test(text)?'Sports Mouth Guard':'Night Guard for Teeth Grinding';
+ }else if(/(?:طلمبه|مضخه|شفاط).*(?:سوائل|سائل|وقود|بنزين|سولار|زيت|نقل|جركن)/.test(text)){
+  query=[/بطاري|كهربا|شحن/.test(text)?'Battery Operated':/يدوي/.test(text)?'Manual':undefined,'Liquid Transfer Pump'].filter(Boolean).join(' ');
  }else if(/خيط.*اسنان.*ما|خيط.*ما.*اسنان|[وا]+تر\s*فلوسر/.test(text)){
   query=[cordless||/محمول/.test(text)?'Cordless':undefined,'Water Flosser'].filter(Boolean).join(' ');
  }else if(/غساله/.test(text)&&/حوامل|قواعد|مانع.*انزلاق|مانع.*اهتزاز/.test(text)){

@@ -23,7 +23,7 @@ export function rewriteManifest(text:string,base:string,proxy:(url:string)=>stri
  return text.split(/\r?\n/).map(line=>!line.trim()?line:line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_all,url)=>`URI="${rewrite(url)}"`):rewrite(line.trim())).join('\n');
 }
 
-export interface ProbeResult {status:'playable'|'invalid'|'unverified';note:string}
+export interface ProbeResult {status:'playable'|'invalid'|'unverified';note:string;http?:number;type?:string}
 type Opener=(url:string,headers:Record<string,string>,signal:AbortSignal)=>Promise<{response:{status:number;headers:{get(name:string):string|null};body:any};close:()=>Promise<void>}>;
 async function readUpTo(body:any,limit:number,strict:boolean):Promise<Buffer>{
  const reader=body.getReader();const parts:Uint8Array[]=[];let size=0;
@@ -39,11 +39,11 @@ const looksLike={
 export async function probeMedia(url:string,kind:'video'|'image',signal:AbortSignal,open:Opener=openMedia as Opener):Promise<ProbeResult>{
  let opened:Awaited<ReturnType<Opener>>|undefined;
  try{
-  opened=await open(url,{Range:'bytes=0-1023'},AbortSignal.any([signal,AbortSignal.timeout(12000)]));const {status,body}=opened.response;
-  if([404,410].includes(status))return {status:'invalid',note:'الملف لم يعد موجودًا عند المصدر'};
-  if(status!==200&&status!==206)return {status:'unverified',note:`المصدر رد بالكود ${status}`};
+  opened=await open(url,{Range:'bytes=0-1023'},AbortSignal.any([signal,AbortSignal.timeout(12000)]));const {status,body}=opened.response;const seen={http:status,type:(opened.response.headers.get('content-type')||'').slice(0,80)||undefined};
+  if([404,410].includes(status))return {status:'invalid',note:'الملف لم يعد موجودًا عند المصدر',...seen};
+  if(status!==200&&status!==206)return {status:'unverified',note:`المصدر رد بالكود ${status}`,...seen};
   const head=await readUpTo(body,1024,false);
-  return looksLike[kind](head)?{status:'playable',note:'تم التحقق من نوع الملف'}:{status:'invalid',note:'الرابط لا يرجع ملف ميديا (صفحة أو خطأ)'};
+  return looksLike[kind](head)?{status:'playable',note:'تم التحقق من نوع الملف',...seen}:{status:'invalid',note:'الرابط لا يرجع ملف ميديا (صفحة أو خطأ)',...seen};
  }catch{signal.throwIfAborted();return {status:'unverified',note:'تعذر الاتصال بالملف وقت الفحص'};}
  finally{await opened?.response.body?.cancel?.().catch(()=>{});await opened?.close().catch(()=>{});}
 }

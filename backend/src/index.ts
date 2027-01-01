@@ -18,6 +18,7 @@ import {createAuth,userForCode} from './auth.ts';
 import {openDb,dbOptionsFromEnv,type Db} from './db/index.ts';
 import {Store} from './jobs/store.ts';
 import {Worker} from './jobs/worker.ts';
+import {loadEmbedder} from './matching/embed.ts';
 import {adapterFromEnv,type SourceAdapter} from './sources/adapter.ts';
 import {studioRoutes,tokenHash} from './api/studio.ts';
 import {openMedia,rewriteManifest} from './media.ts';
@@ -115,7 +116,7 @@ export async function buildApp(options:{source?:VideoSource;cache?:MediaCache;lo
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){
  const db=await openDb(dbOptionsFromEnv());const adapter=adapterFromEnv();
  // WORKER=off lets a second service run `npm run worker` against the same DATABASE_URL.
- const worker=process.env.WORKER==='off'?undefined:new Worker({db,adapter,concurrency:Number(process.env.WORKER_CONCURRENCY)||2,log:(level,event,data)=>app.log[level](data,event)});
+ const worker=process.env.WORKER==='off'?undefined:new Worker({db,adapter,embedder:process.env.STUDIO_VISION==='mobilenet'?loadEmbedder:undefined,concurrency:Number(process.env.WORKER_CONCURRENCY)||2,log:(level,event,data)=>app.log[level](data,event)});
  const app=await buildApp({studio:{db,adapter,workerActive:Boolean(worker)||db.kind==='postgres'}});
  if(!process.env.SESSION_SECRET)app.log.warn('SESSION_SECRET is not set: sign-ins will not survive a restart');
  if(!db.durable)app.log.warn('The studio database is on a disk that may not survive a redeploy: set DATABASE_URL or CREATIVE_RADAAR_DB_DIR');

@@ -1,8 +1,9 @@
-export type Marketplace='amazon.com'|'amazon.eg'|'amazon.sa'|'amazon.ae';
-export const marketNames:Record<Marketplace,string>={'amazon.eg':'مصر','amazon.com':'أمريكا','amazon.sa':'السعودية','amazon.ae':'الإمارات'};
+export type Marketplace='amazon.com'|'amazon.eg'|'amazon.sa'|'amazon.ae'|'amazon.co.uk'|'amazon.ca'|'amazon.de'|'amazon.fr'|'amazon.com.au';
+export type MatchLevel='exact'|'near'|'similar';
+export const marketNames:Record<Marketplace,string>={'amazon.eg':'مصر','amazon.com':'أمريكا','amazon.sa':'السعودية','amazon.ae':'الإمارات','amazon.co.uk':'بريطانيا','amazon.ca':'كندا','amazon.de':'ألمانيا','amazon.fr':'فرنسا','amazon.com.au':'أستراليا'};
 export type JobStatus='queued'|'searching'|'matching'|'collecting'|'validating'|'analyzing'|'completed'|'partial'|'failed'|'blocked'|'cancelled';
-export interface Job {id:string;project_id:string;project_name?:string;generation:number;marketplace:Marketplace;mode:'exact'|'discovery'|'import';asin:string|null;status:JobStatus;reason:string|null;reason_code:string|null;want_videos:number;want_images:number;progress:any;source_requests:number;cancelling:boolean;created_at:string;updated_at:string;finished_at:string|null}
-export interface Product {id:string;asin:string;title:string;url:string;image_url:string|null;rating:number|null;ratings_count:number;match_class:MatchClass;match_score:number;match_reasons:{ok:boolean|null;text:string}[];user_confirmed:boolean;inspect_status:string;inspect_note:string|null;inspected_at:string|null}
+export interface Job {id:string;project_id:string;project_name?:string;generation:number;marketplace:Marketplace;markets:Marketplace[];match_level:MatchLevel;skip_seen:boolean;mode:'exact'|'discovery'|'import';asin:string|null;status:JobStatus;reason:string|null;reason_code:string|null;want_videos:number;want_images:number;progress:any;source_requests:number;cancelling:boolean;created_at:string;updated_at:string;finished_at:string|null}
+export interface Product {id:string;marketplace:Marketplace;asin:string;title:string;url:string;image_url:string|null;rating:number|null;ratings_count:number;match_class:MatchClass;match_score:number;match_reasons:{ok:boolean|null;text:string}[];user_confirmed:boolean;inspect_status:string;inspect_note:string|null;inspected_at:string|null}
 export type MatchClass='exact'|'close'|'related'|'rejected'|'unverified';
 export interface Media {id:string;kind:'video'|'image';url:string;format:string;poster:string|null;source_url:string;title:string|null;rating:number|null;review_date:string|null;review_id:string|null;asin:string;marketplace:Marketplace;match_class:MatchClass;match_score:number;playback_status:string;playback_note:string|null;rights:string;selected:boolean;tags:Record<string,string>}
 export const isActive=(s:JobStatus)=>['queued','searching','matching','collecting','validating','analyzing'].includes(s);
@@ -29,6 +30,7 @@ export class Client {
  async login(code:string){this.token='';const r=await this.raw('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});this.token=(await r.json()).token;}
  async logout(){await this.raw('/api/auth/logout',{method:'POST'}).catch(()=>{});this.token='';}
  async uploadImage(project:string,image:Blob):Promise<string>{return(await(await this.raw(`/api/studio/projects/${project}/image`,{method:'POST',headers:{'Content-Type':image.type},body:image})).json()).imageId;}
+ async readPage(file:Blob){return(await this.raw('/api/studio/read-page',{method:'POST',headers:{'Content-Type':'text/html'},body:file})).json();}
  blob=async(path:string,signal?:AbortSignal)=>(await this.raw(path,{signal})).blob();
 }
 /** Phone photos are several megabytes; the comparison only needs a small one. */
