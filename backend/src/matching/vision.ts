@@ -27,6 +27,6 @@ export function compareSignatures(a:ImageSignature,b:ImageSignature):VisionResul
  const color=1-a.colors.reduce((sum,v,i)=>sum+Math.abs(v-b.colors[i]),0)/(a.colors.length*255);
  if(a.contrast<0.025||b.contrast<0.025)return {verdict:'failed',structure,color,note:'الصورة فارغة تقريبًا؛ لم تتم المقارنة البصرية'};
  if(structure>=0.875&&color>=0.92)return {verdict:'same',structure,color,note:`نفس صورة المنتج تقريبًا (تشابه ${Math.round(structure*100)}٪)`};
- return {verdict:'inconclusive',structure,color,note:'الصورة مختلفة عن صورتك؛ قد تكون زاوية أخرى أو منتجًا آخر، وتحتاج تأكيدك'};
+ return {verdict:'inconclusive',structure,color,note:'الصورة مختلفة عن صورتك؛ قد تكون زاوية أخرى أو منتجًا مشابهًا'};
 }
 export const visionFailed=(why:string):VisionResult=>({verdict:'failed',note:`تعذر فحص الصورة (${why})؛ لا يُحسب ذلك تطابقًا`});

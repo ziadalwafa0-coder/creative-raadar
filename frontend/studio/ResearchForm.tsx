@@ -12,8 +12,8 @@ type Target={projectId?:string;initial?:any};
 export function ResearchForm({client,status,projectId,initial}:{client:Client;status:any}&Target){
  const [name,setName]=useState(initial?.name||'');const [reference,setReference]=useState(initial?.reference||'');const [query,setQuery]=useState(initial?.searchQuery||'');const [markets,setMarkets]=useState<Marketplace[]>([initial?.marketplace||'amazon.com']);const market=markets[0];
  const [kind,setKind]=useState<'videos'|'images'|'both'>('videos');const [videos,setVideos]=useState(20);const [images,setImages]=useState(20);const [mode,setMode]=useState<'discovery'|'exact'>('discovery');
- const [editQuery,setEditQuery]=useState(false);const [level,setLevel]=useState<MatchLevel>('near');
- const [details,setDetails]=useState<Record<string,string>>(initial?.attributes||{});const [photo,setPhoto]=useState<Blob|null>(null);const [preview,setPreview]=useState('');const [strict,setStrict]=useState(true);const [kept,setKept]=useState<string>(initial?.imageId||'');
+ const [editQuery,setEditQuery]=useState(false);const [level,setLevel]=useState<MatchLevel>('similar');
+ const [details,setDetails]=useState<Record<string,string>>(initial?.attributes||{});const [photo,setPhoto]=useState<Blob|null>(null);const [preview,setPreview]=useState('');const [kept,setKept]=useState<string>(initial?.imageId||'');
  const [guess,setGuess]=useState<{state:'idle'|'busy'|'done'|'failed';text?:string;options?:string[]}>({state:'idle'});
  const [busy,setBusy]=useState('');const [error,setError]=useState('');const [conflict,setConflict]=useState('');
  // Created once per form, so pressing the button twice cannot start two jobs or two projects.
@@ -42,7 +42,7 @@ export function ResearchForm({client,status,projectId,initial}:{client:Client;st
    }
    if(read.conflicts.length&&!confirmConflicts){setConflict(read.conflicts.join(' '));return;}
    if(!made.current)made.current=(await client.post('/projects',{name:(name||reference).trim().slice(0,120)})).id;
-   if((strict||level==='similar')&&(photo||kept))product.imageId=photo?await client.uploadImage(made.current,photo):kept;
+   if(photo||kept)product.imageId=photo?await client.uploadImage(made.current,photo):kept;
    setBusy('نبدأ المهمة على السيرفر');
    await client.call('PUT',`/projects/${made.current}/product`,product);
    await client.post(`/projects/${made.current}/jobs`,{mode:read.asin?mode:'discovery',...want,matchLevel:level,...(read.asin&&mode==='exact'?{}:{markets:[...new Set([read.marketplace,...markets])]}),requestId:request.current});
@@ -90,8 +90,7 @@ export function ResearchForm({client,status,projectId,initial}:{client:Client;st
    <fieldset><legend className={heading}>{exact?'المتجر':'المتاجر'}</legend><div className="flex flex-wrap gap-2">{(Object.keys(marketNames) as Marketplace[]).map(m=>{const on=exact?m===market:markets.includes(m);return <label key={m} className={chip(on)}><input type="checkbox" className="sr-only" checked={on} onChange={()=>toggle(m)}/>{on&&<Check aria-hidden className="size-4"/>}{marketNames[m]}</label>;})}</div></fieldset>
    <fieldset><legend className={heading}>المطلوب من العملاء</legend><div className="grid grid-cols-3 gap-2 mb-4">{([['videos','فيديوهات'],['images','صور'],['both','الاثنان']] as const).map(([v,t])=><label key={v} className={chip(kind===v)}><input type="radio" name="kind" className="sr-only" checked={kind===v} onChange={()=>setKind(v)}/>{t}</label>)}</div>
     <div className="grid sm:grid-cols-2 gap-4">{kind!=='images'&&count('عدد الفيديوهات (1-100)',videos,setVideos)}{kind!=='videos'&&count('عدد الصور (1-100)',images,setImages)}</div></fieldset>
-   {!exact&&<fieldset><legend className={heading}>درجة التطابق المقبولة</legend><div className="grid sm:grid-cols-3 gap-2">{([['exact','نفس الموديل','بدليل صريح فقط. الأدق والأقل عددًا'],['near','القريب جدًا','نفس النوع والمواصفات'],['similar','والمشابه أيضًا','نتائج أكثر، وكل نتيجة بدرجتها']] as const).map(([v,t,h])=><label key={v} className={`flex gap-3 p-3 rounded-lg border cursor-pointer ${level===v?'border-[#1f6f66] bg-[#f0f7f4]':'border-[#dfe7e3]'}`}><input type="radio" name="level" checked={level===v} onChange={()=>setLevel(v)} className="mt-1.5"/><span><span className="font-medium block">{t}</span><span className="text-sm text-[#52635c]">{h}</span></span></label>)}</div></fieldset>}
-   {(photo||kept)&&!exact&&level!=='similar'&&<label className="flex gap-3 items-start"><input type="checkbox" checked={strict} onChange={e=>setStrict(e.target.checked)} className="mt-1.5 size-4"/><span>لا تجمع إلا لو الصورة متطابقة أو أكدت المنتج بنفسي</span></label>}
+   {!exact&&<fieldset><legend className={heading}>المنتجات التي نفحصها</legend><div className="grid sm:grid-cols-2 gap-2">{([['similar','المشابه لمنتجي','كل منتج من نفس النوع، والأقرب أولًا. غير المشابه يُستبعد'],['exact','نفس الموديل بالظبط','بدليل صريح فقط. الأقل عددًا']] as const).map(([v,t,h])=><label key={v} className={`flex gap-3 p-3 rounded-lg border cursor-pointer ${level===v?'border-[#1f6f66] bg-[#f0f7f4]':'border-[#dfe7e3]'}`}><input type="radio" name="level" checked={level===v} onChange={()=>setLevel(v)} className="mt-1.5"/><span><span className="font-medium block">{t}</span><span className="text-sm text-[#52635c]">{h}</span></span></label>)}</div></fieldset>}
   </section>
   {conflict&&<Notice kind="warn"><p>{conflict}</p><button type="button" className={`${secondary} mt-2`} onClick={()=>void submit(true)}>متأكد، أكمل</button></Notice>}
   {error&&<Notice kind="error">{error}</Notice>}

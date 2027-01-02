@@ -131,16 +131,21 @@ test('dedupe treats resolutions of one clip as one, and a repeated create return
  assert.equal((await make()).id,(await make()).id);await store.cancel(s.user,key);
  const other=await setup('Water Flosser');await assert.rejects(store.createJob(other.user,other.project.id,{mode:'discovery',source:'fixture',videos:1,images:0,idempotencyKey:key}),ApiError);
 });
-test('one confirmation opens every product of the same kind, and never one with a stated difference',async()=>{
- const s=await setup('9 Tier Shoe Rack with Cover');const other=await setup('Water Flosser');
- const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer'),product(2,'9 Tier Shoe Rack for Entryway'),product(3,'6 Tier Shoe Rack with Cover')],Object.fromEntries([1,2,3].map(n=>[asinOf(n),pagesOf(asinOf(n),1,2)])));
- const job=await start(s,4);const auth=createAuth();const app=await buildApp({logging:false,auth,studio:{db,adapter:a}});
- const post=(user:string)=>app.inject({method:'POST',url:`/api/studio/jobs/${job.id}/confirm-same-kind`,headers:{authorization:`Bearer ${auth.issue('session',user)}`}});
- try{await run(quick(a),async()=>{
-  assert.equal((await until(s.user,job.id,done)).reason_code,'NEEDS_CONFIRMATION');
-  assert.equal((await post(other.user)).statusCode,404);assert.equal((await post(s.user)).statusCode,200);await until(s.user,job.id,done);
-  assert.deepEqual([...new Set((await media(job.id)).map((m:any)=>m.asin))].sort(),[asinOf(1),asinOf(2)]);assert.equal((await post(s.user)).statusCode,409);
- });}finally{await app.close();}
+test('similar products are opened without asking, closest first, and unrelated ones never',async()=>{
+ const s=await setup('9 Tier Shoe Rack with Cover');
+ const titles=['9 Tier Tall Shoe Rack Organizer','6 Tier Shoe Rack with Cover','Portable Iron','9 Tier Shoe Rack with Cover'];
+ const a=new FixtureAdapter(titles.map((t,i)=>product(i+1,t)),Object.fromEntries([1,2,3,4].map(n=>[asinOf(n),pagesOf(asinOf(n),1,2)])));const job=await start(s,9);
+ await run(quick(a),async()=>{const e=await until(s.user,job.id,done);assert.equal(e.status,'partial');assert.equal(e.reason_code,'SOURCE_EXHAUSTED');assert.doesNotMatch(e.reason!,/تأكيد/);});
+ assert.deepEqual(a.calls.filter(c=>c.startsWith('reviews')).map(c=>c.split(':')[1].split('#')[0]),[asinOf(4),asinOf(1)]);
+ assert.deepEqual([...new Set((await media(job.id)).map((m:any)=>m.match_class))].sort(),['close','unverified']);
+});
+test('a product whose photo differs is opened too, and keeps its honest class',async()=>{
+ const shot=(color:string)=>sharp({create:{width:60,height:60,channels:3,background:'#fff'}}).composite([{input:{create:{width:30,height:20,channels:3,background:color}}}]).png().toBuffer();
+ const s=await setup('9 Tier Shoe Rack with Cover');const image=randomUUID();const mine=await shot('#135');
+ await db.query('insert into product_images(id,user_id,project_id,mime,bytes,signature) values($1,$2,$3,$4,$5,$6)',[image,s.user,s.project.id,'image/png',mine,JSON.stringify(await imageSignature(mine))]);await db.query('update product_profiles set image_id=$2 where project_id=$1',[s.project.id,image]);
+ const a=new FixtureAdapter([{...rack(1),imageUrl:mediaUrl('p')}],{[asinOf(1)]:pagesOf(asinOf(1),1,2)});const job=await start(s,2);
+ await run(quick(a,{loadImage:async()=>shot('#e33')}),async()=>{assert.equal((await until(s.user,job.id,done)).status,'completed');});
+ assert((await media(job.id)).every((m:any)=>m.match_class==='unverified'));
 });
 test('a resumed search looks again at titles the rules used to turn away',async()=>{
  for(const t of ['واقي الأسنان الليلي لصرير الأسنان','Paradenti Notturno Modellabile','حامي فم للنوم'])assert.equal(familyOf(t)?.id,'night_guard',t);
@@ -153,19 +158,20 @@ test('a resumed search looks again at titles the rules used to turn away',async(
  await store.resume(s.user,job.id);await run(quick(a),async()=>{assert.equal((await until(s.user,job.id,done)).status,'completed');});
  assert.deepEqual([...new Set((await media(job.id)).map((m:any)=>m.asin))],[asinOf(1)]);
 });
-test('unverified products wait for the user, and confirming one continues the same job',async()=>{
- const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer')],{[asinOf(1)]:pagesOf(asinOf(1),1,2)});const job=await start(s,2);
- await run(quick(a),async()=>{
-  const e=await until(s.user,job.id,done);assert.equal(e.status,'partial');assert.equal(e.reason_code,'NEEDS_CONFIRMATION');assert.equal((await media(job.id)).length,0);
-  // A shortfall first tries the other wordings; after the confirmation nothing is searched again.
-  const searches=a.calls.filter(c=>c.startsWith('search'));assert.equal(new Set(searches).size,searches.length);
-  await db.query('update discovered_products set user_confirmed=true where job_id=$1',[job.id]);await store.resume(s.user,job.id);assert.equal((await until(s.user,job.id,done)).status,'completed');
-  assert.equal(a.calls.filter(c=>c.startsWith('search')).length,searches.length);
- });
+test('a search that opened its share says what is left, and continuing opens the rest',async()=>{
+ const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([rack(1),rack(2),rack(3)],Object.fromEntries([1,2,3].map(n=>[asinOf(n),pagesOf(asinOf(n),1,1)])));const job=await start(s,50);
+ const make=()=>quick(a,{maxProducts:2,maxSourceRequests:3});
+ await run(make(),async()=>{const e=await until(s.user,job.id,done);assert.equal(e.reason_code,'ROUND_DONE');assert.match(e.reason!,/باقي 1 منتج/);});assert.equal((await media(job.id)).filter(m=>m.kind==='video').length,2);
+ await store.resume(s.user,job.id);await run(make(),async()=>{await until(s.user,job.id,done);});assert.equal((await media(job.id)).filter(m=>m.kind==='video').length,3);
+});
+test('asking for the exact model only says how many similar ones it left',async()=>{
+ const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer')],{[asinOf(1)]:pagesOf(asinOf(1),1,2)});
+ const job=await store.createJob(s.user,s.project.id,{mode:'discovery',source:'fixture',videos:2,images:0,input:{matchLevel:'exact'}});
+ await run(quick(a),async()=>{const e=await until(s.user,job.id,done);assert.equal(e.reason_code,'NO_MATCH');assert.match(e.reason!,/1 منتجًا مشابهًا/);});assert.equal((await media(job.id)).length,0);
 });
 test('timeouts and the request budget end a job with its partial results',async()=>{
- const pages={[asinOf(1)]:pagesOf(asinOf(1),5,1)};const slow=new FixtureAdapter([rack(1)],pages);slow.delay=80;const s=await setup('9 Tier Shoe Rack with Cover');const j=await start(s,50);
- await run(quick(slow,{timeoutMs:200}),async()=>{const e=await until(s.user,j.id,done);assert.equal(e.reason_code,'TIMEOUT');assert.equal(e.status,'partial');});
+ const pages={[asinOf(1)]:pagesOf(asinOf(1),5,1)};const slow=new FixtureAdapter([rack(1)],pages);slow.delay=250;const s=await setup('9 Tier Shoe Rack with Cover');const j=await start(s,50);
+ await run(quick(slow,{timeoutMs:800}),async()=>{const e=await until(s.user,j.id,done);assert.equal(e.reason_code,'TIMEOUT');assert.equal(e.status,'partial');});
  const s2=await setup('9 Tier Shoe Rack with Cover');const j2=await start(s2,50);await run(quick(new FixtureAdapter([rack(1)],pages),{maxSourceRequests:3}),async()=>{const e=await until(s2.user,j2.id,done);assert.equal(e.status,'partial');assert.match(e.reason!,/سقف/);});
 });
 

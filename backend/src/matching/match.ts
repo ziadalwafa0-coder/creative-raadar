@@ -7,8 +7,9 @@ export type MatchClass='exact'|'close'|'related'|'rejected'|'unverified';
 export interface MatchReason {ok:boolean|null;text:string}
 export interface MatchResult {class:MatchClass;score:number;reasons:MatchReason[]}
 export type MatchLevel='exact'|'near'|'similar';
-/** What each level collects without asking. "similar" is the user's own request to include look-alikes; each result still shows its class. */
-export const collected:Record<MatchLevel,MatchClass[]>={exact:['exact'],near:['exact','close'],similar:['exact','close','unverified','related']};
+const alike:MatchClass[]=['exact','close','unverified','related'];
+/** What each level opens, best first. Nothing waits for the user: a similar product is enough, and each result shows its class. Older jobs say "near". */
+export const collected:Record<MatchLevel,MatchClass[]>={exact:['exact'],near:alike,similar:alike};
 
 const stop=new Set('the and with for new mini micro portable electric rechargeable wireless cordless inch black white pack pcs of in to a'.split(' '));
 const words=(text:string)=>new Set((text.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!stop.has(w)).map(w=>w.replace(/(?<=[a-z]{3})s$/,'')));

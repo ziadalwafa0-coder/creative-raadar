@@ -8,7 +8,7 @@ import {fingerprintOf} from '../product/profile.ts';
 
 export const activeStatuses=['queued','searching','matching','collecting','validating','analyzing'] as const;
 export type JobStatus=typeof activeStatuses[number]|'completed'|'partial'|'failed'|'blocked'|'cancelled'|'paused';
-export interface Checkpoint {page?:number;searchDone?:boolean;prepared?:boolean;markets?:Partial<Record<Marketplace,{/** Result pages opened so far, over all wordings. */page:number;done:boolean;/** Which wording, and how many of its pages were read. */phrase?:number;at?:number}>>}
+export interface Checkpoint {requestsBefore?:number;openedBefore?:number;page?:number;searchDone?:boolean;prepared?:boolean;markets?:Partial<Record<Marketplace,{/** Result pages opened so far, over all wordings. */page:number;done:boolean;/** Which wording, and how many of its pages were read. */phrase?:number;at?:number}>>}
 export interface Job {
  id:string;user_id:string;project_id:string;profile_id:string;generation:number;fingerprint:string;marketplace:Marketplace;mode:'exact'|'discovery'|'import';
  asin:string|null;source:string;want_videos:number;want_images:number;input:any;status:JobStatus;reason_code:string|null;reason:string|null;
@@ -144,7 +144,7 @@ export class Store {
    if(job.generation!==project.generation)throw new ApiError(409,'المنتج تغيّر بعد هذه المهمة؛ ابدأ بحثًا جديدًا');
    await this.room(q,user,limits.activeJobs);
    await q.query(`update discovered_products set inspect_status='pending' where job_id=$1 and inspect_status='error'`,[id]);
-   const [row]=await q.query(`update jobs set status='queued',reason=null,reason_code=null,cancel_requested=null,attempts=0,crashes=0,active_ms=0,run_after=now(),finished_at=null,lease_token=null,lease_expires_at=null,updated_at=now() where id=$1 returning *`,[id]);
+   const [row]=await q.query(`update jobs set status='queued',reason=null,reason_code=null,cancel_requested=null,attempts=0,crashes=0,active_ms=0,checkpoint=coalesce(checkpoint,'{}'::jsonb)||jsonb_build_object('requestsBefore',source_requests,'openedBefore',(select count(*) from discovered_products where job_id=$1 and inspected_at is not null)),run_after=now(),finished_at=null,lease_token=null,lease_expires_at=null,updated_at=now() where id=$1 returning *`,[id]);
    return row as Job;
   });
  }
