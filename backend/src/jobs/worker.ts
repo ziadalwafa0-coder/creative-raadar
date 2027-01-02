@@ -36,7 +36,7 @@ export class Worker {
  readonly id=`${process.pid}-${randomUUID().slice(0,8)}`;
  private o:Required<Omit<WorkerOptions,'embedder'>>&Pick<WorkerOptions,'embedder'>;
  constructor(options:WorkerOptions){
-  this.o={concurrency:2,pollMs:1000,leaseMs:30000,timeoutMs:15*60000,maxAttempts:3,retryMs:15000,maxProducts:40,maxSearchPages:3,maxReviewPages:5,maxSourceRequests:60,cooldownMs:30*60000,
+  this.o={concurrency:2,pollMs:1000,leaseMs:30000,timeoutMs:20*60000,maxAttempts:3,retryMs:15000,maxProducts:80,maxSearchPages:3,maxReviewPages:5,maxSourceRequests:120,cooldownMs:30*60000,
    probe:probeMedia,loadImage:fetchImage,log:()=>{},...options,perUser:options.perUser||Math.max(1,(options.concurrency||2)-1)};
  }
  start(){if(!this.stopped)return;this.stopped=false;this.schedule(0);}
@@ -117,7 +117,7 @@ export class Worker {
    if(adapter.id==='import')return call();
    signal.throwIfAborted();
    const [row]=await guarded(async q=>{await count(q,job.user_id,0,1);return q.query('update jobs set source_requests=source_requests+1 where id=$1 returning source_requests',[job.id]);});
-   if(row.source_requests>maxRequests)throw new SourceError('RATE_LIMITED',`وصلت المهمة لحد ${maxRequests} طلب للمصدر، وهو سقف لحماية التكلفة`);
+   if(row.source_requests-(job.checkpoint.requestsBefore||0)>maxRequests)throw new SourceError('RATE_LIMITED',`وصلت المهمة لحد ${maxRequests} طلب للمصدر، وهو سقف لحماية التكلفة`);
    const began=Date.now();const note=(outcome:string,items=0)=>guarded(q=>q.query('insert into source_attempts(job_id,marketplace,operation,target,outcome,items,ms) values($1,$2,$3,$4,$5,$6,$7)',[job.id,market,operation,target.slice(0,200),outcome,items,Date.now()-began]));
    let result:T;
    try{result=await call();}catch(error){signal.throwIfAborted();o.log('warn','source request failed',{job:job.id,market,operation,code:error instanceof SourceError?error.code:'error',reason:error instanceof Error?error.message.slice(0,200):''});await note(error instanceof SourceError?error.code.toLowerCase():'error');throw error;}
@@ -130,6 +130,7 @@ export class Worker {
   const asked:Marketplace[]=job.mode==='discovery'&&job.input?.markets?.length?job.input.markets.filter((m:string)=>Object.hasOwn(allMarkets,m)):[job.marketplace];
   const level:MatchLevel=Object.hasOwn(collected,job.input?.matchLevel)?job.input.matchLevel:'near';const again=job.input?.skipSeen===true;
   // A large target needs more pages; the ceiling still protects the source and the cost.
+  // Both ceilings are per round: each time the user continues, a new round opens the next products.
   const scale=Math.max(job.want_videos,job.want_images)>50?2:1,maxRequests=o.maxSourceRequests*scale,maxProducts=o.maxProducts*scale;
   try{
    if(job.crashes>5)return await finish('failed','CRASH_LOOP','توقفت المهمة أكثر من مرة بشكل غير متوقع');
@@ -204,7 +205,7 @@ export class Worker {
     while((job.mode==='import'||(await wants()).any)){
      signal.throwIfAborted();
      const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);
-     if(n>=maxProducts&&job.mode==='discovery')return;
+     if(n-(job.checkpoint.openedBefore||0)>=maxProducts&&job.mode==='discovery')return;
      const [product]=await db.query(`select * from discovered_products where job_id=$1 and inspect_status='pending' and (user_confirmed or match_class=any($2::text[])) and marketplace=any($3::text[])
       order by user_confirmed desc,array_position($2::text[],match_class) nulls last,match_score desc,ratings_count desc,position limit 1`,[job.id,collected[level],job.mode==='import'?[job.marketplace]:open]);
      if(!product)return;
@@ -219,7 +220,7 @@ export class Worker {
    // A store that has refused before is asked last, so its refusal cannot keep ending the job before the others are tried.
    const reluctant=new Set((await db.query('select marketplace from source_state where source=$1',[adapter.id])).map(r=>r.marketplace as Marketplace));
    while(!job.checkpoint.searchDone&&(await wants()).any){
-    const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);if(n>=maxProducts)break;
+    const [{n}]=await db.query('select count(*)::int as n from discovered_products where job_id=$1 and inspected_at is not null',[job.id]);if(n-(job.checkpoint.openedBefore||0)>=maxProducts)break;
     const waitingMarkets=open.filter(m=>!state[m]?.done).sort((a,b)=>Number(reluctant.has(a))-Number(reluctant.has(b)));if(!waitingMarkets.length)break;const round=Math.min(...waitingMarkets.map(m=>state[m]?.page||0))+1;
     for(const market of waitingMarkets.filter(m=>(state[m]?.page||0)<round)){
      current=market;await stage('searching');await progress({current:null,searchPage:round,market});
@@ -252,13 +253,14 @@ export class Worker {
 
    await stage('analyzing');await this.analyze(job,profile,guarded);
    const c=await counts();
-   const [{waiting}]=await db.query(`select count(*)::int as waiting from discovered_products where job_id=$1 and match_class in ('unverified','related') and not user_confirmed and inspect_status='pending'`,[job.id]);
+   const [{waiting}]=await db.query(`select count(*)::int as waiting from discovered_products where job_id=$1 and match_class<>'rejected' and not user_confirmed and inspect_status='pending'`,[job.id]);
    const [{errors}]=await db.query(`select count(*)::int as errors from discovered_products where job_id=$1 and inspect_status='error'`,[job.id]);
    if(job.mode==='import')return await (c.videos+c.images+c.reviews?finish('completed',null,null):finish('failed','NO_MEDIA','لم يصلح أي عنصر من العناصر المستوردة'));
    if(c.videos>=job.want_videos&&c.images>=job.want_images)return await finish('completed',null,null);
    const got=`جمعنا ${[job.want_videos&&`${c.videos} فيديو من ${job.want_videos}`,job.want_images&&`${c.images} صورة من ${job.want_images}`].filter(Boolean).join(' و')}.`;
    if(!c.products)return await finish('partial','NO_RESULTS','المصدر لم يرجع منتجات لهذا البحث. جرّب عبارة بحث أخرى.');
    if(!c.inspected)return await finish('partial','NO_MATCH',waiting?`وجدنا ${waiting} منتجًا مشابهًا، لكن هذا البحث لنفس الموديل بالظبط فقط. ابدأ بحثًا بالمنتجات المشابهة لفحصها.`:'لم نجد منتجًا مشابهًا. لم نعرض بدائل عشوائية.');
+   if(level!=='exact'&&waiting&&job.mode==='discovery')return await finish('partial','ROUND_DONE',`${got} فحصنا ${c.inspected} منتج، وباقي ${waiting} منتج مشابه لم نفتحه بعد. اضغط «استكمال» لفحص الباقي.`);
    return await finish('partial',c.videos+c.images?'SOURCE_EXHAUSTED':'NO_MEDIA',`${got} المصدر لم يوفر ميديا أكثر للمنتجات المطابقة${errors?`، وتعذر فحص ${errors} منتج`:''}.`);
   }catch(error){
    const why=signal.aborted?signal.reason:undefined;

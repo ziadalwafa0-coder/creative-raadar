@@ -158,6 +158,12 @@ test('a resumed search looks again at titles the rules used to turn away',async(
  await store.resume(s.user,job.id);await run(quick(a),async()=>{assert.equal((await until(s.user,job.id,done)).status,'completed');});
  assert.deepEqual([...new Set((await media(job.id)).map((m:any)=>m.asin))],[asinOf(1)]);
 });
+test('a search that opened its share says what is left, and continuing opens the rest',async()=>{
+ const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([rack(1),rack(2),rack(3)],Object.fromEntries([1,2,3].map(n=>[asinOf(n),pagesOf(asinOf(n),1,1)])));const job=await start(s,50);
+ const make=()=>quick(a,{maxProducts:2,maxSourceRequests:3});
+ await run(make(),async()=>{const e=await until(s.user,job.id,done);assert.equal(e.reason_code,'ROUND_DONE');assert.match(e.reason!,/باقي 1 منتج/);});assert.equal((await media(job.id)).filter(m=>m.kind==='video').length,2);
+ await store.resume(s.user,job.id);await run(make(),async()=>{await until(s.user,job.id,done);});assert.equal((await media(job.id)).filter(m=>m.kind==='video').length,3);
+});
 test('asking for the exact model only says how many similar ones it left',async()=>{
  const s=await setup('9 Tier Shoe Rack with Cover');const a=new FixtureAdapter([product(1,'9 Tier Tall Shoe Rack Organizer')],{[asinOf(1)]:pagesOf(asinOf(1),1,2)});
  const job=await store.createJob(s.user,s.project.id,{mode:'discovery',source:'fixture',videos:2,images:0,input:{matchLevel:'exact'}});
