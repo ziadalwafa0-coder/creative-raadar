@@ -1,0 +1,10 @@
+node_modules/
+out/
+public/
+# The repository is public: recordings of a real voice and product photos stay out of it.
+voices/
+products/*.jpg
+products/*.jpeg
+products/*.png
+products/*.webp
+products/*.local.json

@@ -1,8 +1,8 @@
-import {RawImage,env,AutoProcessor,CLIPVisionModelWithProjection} from '@huggingface/transformers';
+import {RawImage,env,pipeline,AutoProcessor,CLIPVisionModelWithProjection} from '@huggingface/transformers';
 import {compareEvidence,imageShape,type ImageEvidence} from './imageMatch';
 env.allowLocalModels=false;
 // Runs in a worker: no product photo or name is sent to an inference service.
-let vision:Promise<any>|undefined;
+let vision:Promise<any>|undefined;let classifier:Promise<any>|undefined;
 async function evidence(image:Blob):Promise<ImageEvidence>{
  const {processor,model}=await vision!;
  const picture=(await RawImage.fromBlob(image)).rgb();
@@ -28,7 +28,11 @@ self.onmessage=(event:MessageEvent)=>{
     }
     self.postMessage({id,scores:comparisons});return;
    }
-   throw Error('Image comparison payload required');
+   if(labels){
+    classifier??=pipeline('zero-shot-image-classification','Xenova/clip-vit-base-patch32',{dtype:'q8',device:'wasm',progress_callback:(p:any)=>self.postMessage({id,progress:p.status==='progress'?`تنزيل نموذج فهم الصورة (مرة واحدة): ${Math.round(p.progress||0)}٪`:'نقرأ الصورة على جهازك'})}).catch(error=>{classifier=undefined;throw error;});
+    const scores=await(await classifier)(await RawImage.fromBlob(image),labels,{hypothesis_template:'{}'});self.postMessage({id,scores});return;
+   }
+   throw Error('Image payload required');
   }catch{self.postMessage({id,error:'تعذر تحليل الصورة على هذا الجهاز أو تنزيل النموذج. أعد المحاولة، أو اختر البحث بالاسم فقط بوضوح.'});}
  });
 };

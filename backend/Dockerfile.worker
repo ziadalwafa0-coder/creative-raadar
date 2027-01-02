@@ -1,0 +1,9 @@
+# Background worker only: no HTTP, no browser. Needs DATABASE_URL (Supabase session pooler or any Postgres).
+FROM node:22-slim
+WORKDIR /app
+COPY package*.json ./
+RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev
+COPY src ./src
+ENV NODE_ENV=production
+USER node
+CMD ["node", "--import", "tsx", "src/worker.ts"]

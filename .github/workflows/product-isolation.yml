@@ -19,7 +19,12 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
       - run: npm ci
+      # The type check covers backend/ too, so it needs the backend's packages.
+      - run: npm ci --prefix backend
       - run: npm run lint
       - run: npm run build
       - run: npm run test:isolation
