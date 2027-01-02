@@ -50,7 +50,7 @@ test('every topic has spoken lines, and the written scripts pass their own copy 
  const five=writeScripts(profile,['noise','comfort','size','ease','durability'].map(angle));assert.equal(new Set(five.map(s=>s.scenes[0].voice)).size,5);assert.equal(writeScripts(profile,[]).length,0);
 });
 test('a video search keeps no written reviews and writes no scripts; those wait for the imported reviews',async()=>{
- const s=await searched(false);const r=await s.call('POST',`/projects/${s.project.id}/ads`);assert.equal(r.status,409);assert.equal(r.body.code,'NO_ANGLES');assert.match(r.body.error,/RevuPulse/);
+ const s=await searched(false);const r=await s.call('POST',`/projects/${s.project.id}/ads`);assert.equal(r.status,409);assert.equal(r.body.code,'NO_ANGLES');assert.match(r.body.error,/ريفيوهات/);
  const kept=await db.query('select title from reviews where project_id=$1',[s.project.id]);assert.equal(kept.length,10);assert(kept.every(k=>k.title!=='Written only'));
 });
 test('from reviews to a finished ad: nothing is opened before permission, and only permitted videos after it',async()=>{
@@ -76,6 +76,20 @@ test('from reviews to a finished ad: nothing is opened before permission, and on
  // Withdrawing permission withdraws the ad made with it.
  const perm=(await s.call('GET',`/projects/${s.project.id}/ads`)).body.clips.find((c:any)=>again.product.footage[0].id===c.id).permission.id;r=await s.call('DELETE',`/permissions/${perm}`);assert.equal(r.body.renders[0].revoked,true);assert.equal((await s.call('GET',`/renders/${again.id}/file`)).body.code,'PERMISSION_REVOKED');
  await store.updateProject(s.user,s.project.id,{archived:true});assert.equal((await s.call('DELETE',`/projects/${s.project.id}`)).status,200);assert.equal(fs.readdirSync(dir).length,0);assert.equal((await db.query('select 1 from ad_renders where project_id=$1',[s.project.id])).length,0);
+});
+test('reviews pasted on the ads page join those already there and become the scripts; the videos stay',async()=>{
+ const s=await searched(false);const url=`/projects/${s.project.id}/reviews`;const link=`https://www.amazon.com/Night-Guard/dp/${asinOf(1)}?ref=x`;
+ const pasted=(from:number,to:number)=>Array.from({length:to-from},(_,i)=>i+from).map(n=>`Buyer ${n}\n5.0 out of 5 stars Night guard ${n}\nReviewed in the United States on December ${n+1}, 2026\nVerified Purchase\n${body(n)}\nHelpful\nReport`).join('\n');
+ const add=(payload:any)=>s.call('POST',url,{confirmRights:true,requestId:randomUUID(),...payload});
+ assert.equal((await add({text:pasted(0,2),url:link,confirmRights:false})).status,400);assert.equal((await add({text:pasted(0,2)})).body.code,'WRONG_PRODUCT','no link and no known product');
+ assert.equal((await add({text:pasted(0,2),url:'https://a.co/d/abc'})).body.code,'SHORT_LINK');assert.equal((await add({text:'كلام من غير تاريخ',url:link})).body.code,'NO_REVIEWS');assert.equal((await add({text:pasted(0,2),url:`https://www.amazon.in/dp/${asinOf(1)}`})).body.code,'MARKET');
+ const first={text:pasted(0,6),url:link,requestId:randomUUID()};let r=await add(first);assert.deepEqual([r.status,r.body.added,r.body.total],[202,6,6]);assert.equal((await add(first)).body.jobId,r.body.jobId,'a second tap adds nothing');
+ const worker=new Worker({db,adapter:new FixtureAdapter(),pollMs:15,leaseMs:400,retryMs:20});worker.start();
+ const settled=async()=>{const end=Date.now()+8000;for(;;){const v=(await s.call('GET',`/projects/${s.project.id}/ads`)).body;if(!v.reviews.reading)return v;if(Date.now()>end)throw Error('timeout');await new Promise(r=>setTimeout(r,15));}};
+ try{assert.equal((await settled()).reviews.count,6);r=await add({text:pasted(4,10),url:link});assert.deepEqual([r.body.added,r.body.total],[4,10],'the two it already had are not added twice');const v=await settled();assert.equal(v.reviews.count,10);assert.equal(v.videos,10);
+  assert.equal((await add({text:pasted(0,2),url:`https://www.amazon.eg/dp/${asinOf(1)}`})).body.code,'OTHER_MARKET');}finally{await worker.stop();}
+ const set=(await s.call('POST',`/projects/${s.project.id}/ads`)).body.set;assert.equal(set.scripts.length,5);assert(set.scripts.every((x:any)=>x.based.quotes.every((q:any)=>/^Night guard \d\. /.test(q.quote))));
+ const other=await searched(false);assert.equal((await other.call('POST',url,{text:pasted(0,2),url:link,confirmRights:true})).status,404);
 });
 test('permission withdrawn mid-render stops the source and the upload; a dead renderer is replaced, then given up on',async()=>{
  const s=await searched();const set=(await s.call('POST',`/projects/${s.project.id}/ads`)).body;const clip=set.clips[0].id;const p=(await s.call('POST',`/projects/${s.project.id}/permissions`,{media:[clip],...grant})).body.clips.find((c:any)=>c.permission).permission.id;

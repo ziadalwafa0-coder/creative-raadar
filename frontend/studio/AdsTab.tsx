@@ -1,7 +1,8 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Download,ExternalLink,Film,RotateCw} from 'lucide-react';
 import {type Client} from './api';
-import {card,Empty,Field,field,Loading,MatchBadge,Notice,primary,secondary} from './ui';
+import {card,Field,field,Loading,MatchBadge,Notice,primary,secondary} from './ui';
+import {ReviewsStep} from './ReviewsStep';
 import {ReviewPlayer} from '../ReviewPlayer';
 
 const statusText:Record<string,string>={queued:'في الانتظار',rendering:'شغال',done:'جاهز للمراجعة',failed:'فشل',cancelled:'اتلغى'};
@@ -14,20 +15,21 @@ export function AdsTab({client,id}:{client:Client;id:string}){
  const [data,setData]=useState<any>(null);const [error,setError]=useState('');const [busy,setBusy]=useState('');const [picked,setPicked]=useState<string[]>([]);const [from,setFrom]=useState('');const [proof,setProof]=useState('');const [all,setAll]=useState(false);
  const act=useCallback(async(name:string,run:()=>Promise<any>)=>{setBusy(name);setError('');try{setData(await run());return true;}catch(e){setError((e as Error).message);return false;}finally{setBusy('');}},[]);
  useEffect(()=>{void act('load',()=>client.get(`/projects/${id}/ads`));},[act,client,id]);
- const waiting=data?.renders.some(working);
- useEffect(()=>{if(!waiting)return;const t=setInterval(()=>{if(!document.hidden)client.get(`/projects/${id}/ads`).then(setData).catch(()=>{});},5000);return()=>clearInterval(t);},[waiting,client,id]);
+ const waiting=data?.renders.some(working)||data?.reviews.reading;
+ useEffect(()=>{if(!waiting)return;const t=setInterval(()=>{if(!document.hidden)client.get(`/projects/${id}/ads`).then(setData).catch(()=>{});},data?.reviews.reading?1500:5000);return()=>clearInterval(t);},[waiting,data?.reviews.reading,client,id]);
  if(!data)return error?<Notice kind="error">{error}</Notice>:<Loading/>;
  const write=()=>act('write',()=>client.post(`/projects/${id}/ads`));const alert=error&&<Notice kind="error">{error}</Notice>;
- if(!data.set)return <div className="space-y-4">{alert}<div className={card}><Empty title="لسه مفيش سكريبتات"><p>بنكتب 5 سكريبتات من أقوى المشاكل اللي المشترين اشتكوا منها في ريفيوهات المنتج ده. نزّل «ملف السكريبت» من RevuPulse واستورده هنا الأول.</p><button className={`${primary} mt-3`} disabled={Boolean(busy)} onClick={()=>void write()}>اكتب السكريبتات</button></Empty></div></div>;
+ const reviews=<Step n={1} title="الريفيوهات"><ReviewsStep client={client} id={id} state={data.reviews} hasSet={Boolean(data.set)} busy={Boolean(busy)} refresh={()=>act('load',()=>client.get(`/projects/${id}/ads`))} write={write}/></Step>;
+ if(!data.set)return <div className="space-y-8">{alert}{reviews}<Step n={2} title="السكريبتات"><p className="leading-7 text-[#52635c]">هنكتب 5 سكريبتات من أقوى المشاكل اللي المشترين كتبوها.</p><button className={primary} disabled={Boolean(busy)||!data.reviews.count||data.reviews.reading} onClick={()=>void write()}>{busy==='write'?'بنكتب':'اكتب السكريبتات'}</button></Step></div>;
  const {set,clips}=data;const granted=clips.filter((c:any)=>c.permission);const open=clips.filter((c:any)=>!c.permission);const listed=all?open:open.filter((c:any)=>c.for.length).slice(0,8);const shown=listed.length||all?listed:open.slice(0,8);
  const toggle=(v:string)=>setPicked(p=>p.includes(v)?p.filter(x=>x!==v):[...p,v]);
  const renders=new Map<string,any>(data.renders.map((r:any)=>[r.script_id,r]));
- return <div className="space-y-8">{alert}
-  <Step n={1} title="السكريبتات"><ul className="space-y-3">{set.scripts.map((s:any,n:number)=><li key={s.id}><ScriptCard n={n+1} script={s} busy={Boolean(busy)} save={scenes=>act('save',()=>client.call('PUT',`/ads/${set.id}`,{script:{id:s.id,scenes}}))}/></li>)}</ul>
+ return <div className="space-y-8">{alert}{reviews}
+  <Step n={2} title="السكريبتات"><ul className="space-y-3">{set.scripts.map((s:any,n:number)=><li key={s.id}><ScriptCard n={n+1} script={s} busy={Boolean(busy)} save={scenes=>act('save',()=>client.call('PUT',`/ads/${set.id}`,{script:{id:s.id,scenes}}))}/></li>)}</ul>
    <details className={`${card} p-4`}><summary className="cursor-pointer font-medium min-h-9 flex items-center">اسم المنتج والمعلومات المؤكدة</summary><Product key={set.id} set={set} hasImage={data.hasImage} busy={Boolean(busy)} save={body=>act('save',()=>client.call('PUT',`/ads/${set.id}`,body))}/></details>
    <button className={secondary} disabled={Boolean(busy)} onClick={()=>{if(confirm('هنكتب 5 سكريبتات جديدة من الريفيوهات الحالية. تعديلاتك على الحالية مش هتتنقل.'))void write();}}><RotateCw aria-hidden className="size-4"/>اكتبهم من جديد</button></Step>
 
-  <Step n={2} title="الفيديوهات اللي معاك إذنها">
+  <Step n={3} title="الفيديوهات اللي معاك إذنها">
    <p className="leading-7 text-[#52635c]">{data.videos?`رتبنا ${data.videos} فيديو حسب السكريبتات. أي فيديو من غير إذن بيفضل مرجع، ومش بيتنزل ولا بيدخل إعلان.`:'لسه مفيش فيديوهات للمنتج نفسه. ابدأ بحث من تبويب النتائج.'}</p>
    {granted.length>0&&<ul className={`${card} divide-y divide-[#e8eeeb]`}>{granted.map((c:any)=><li key={c.id} className="p-3 flex items-center gap-3"><div className="flex-1 min-w-0"><p dir="auto" className="font-medium truncate">{c.title||'فيديو عميل'}</p><p className="text-sm text-[#52635c]">إذن من {c.permission.given_by}. الإثبات: {c.permission.proof}</p></div><button className={secondary} disabled={Boolean(busy)} onClick={()=>{if(confirm('هيتسحب الإذن، وأي إعلان فيه الفيديو ده هيقف.'))void act('revoke',()=>client.call('DELETE',`/permissions/${c.permission.id}`));}}>سحب الإذن</button></li>)}</ul>}
    {shown.length>0&&<ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{shown.map((c:any)=><li key={c.id} className={`${card} p-3 space-y-2 ${picked.includes(c.id)?'!border-[#1f6f66] ring-2 ring-[#1f6f66]/25':''}`}>
@@ -41,7 +43,7 @@ export function AdsTab({client,id}:{client:Client;id:string}){
      <button className={primary} disabled={Boolean(busy)}>تأكيد الإذن لـ {picked.length} فيديو</button></form>}
   </Step>
 
-  <Step n={3} title="الإعلانات">
+  <Step n={4} title="الإعلانات">
    {!data.ready&&<Notice kind="warn">مكان حفظ الإعلانات لسه متظبطش على السيرفر، فالمونتاج متوقف.</Notice>}
    {data.ready&&!granted.length&&<Notice>أكد الإذن لفيديو واحد على الأقل، وبعدها المونتاج يشتغل.</Notice>}
    <button className={primary} disabled={Boolean(busy)||!data.ready||!granted.length} onClick={()=>void act('render',()=>client.post(`/ads/${set.id}/renders`))}><Film aria-hidden className="size-4"/>{data.renders.length?'اعمل مونتاج للخمسة من جديد':'اعمل مونتاج للخمسة'}</button>

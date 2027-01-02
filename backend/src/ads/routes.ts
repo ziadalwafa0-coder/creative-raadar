@@ -39,14 +39,15 @@ export function adRoutes(app:FastifyInstance,{store,auth,storage,wake}:AdOptions
   const clips=videos.map(v=>({id:v.id,url:v.url,type:videoType(v.url)||'mp4',poster:v.poster,source_url:v.source_url,title:v.review_title||v.title||'',body:(v.body||'').slice(0,240),match_class:v.match_class,score:suggested.get(v.id)?.score??(v.match_class==='exact'?1:0),for:suggested.get(v.id)?.for||[],permission:granted.get(v.media_key)||null}))
    .sort((a,b)=>Number(Boolean(b.permission))-Number(Boolean(a.permission))||b.score-a.score).slice(0,40);
   const renders=set?await db.query(`select distinct on(script_id) id,script_id,status,step,error,quality,extra,media_keys,created_at,finished_at,created_at<$2 as outdated from ad_renders where set_id=$1 order by script_id,created_at desc`,[set.id,set.updated_at]):[];
-  return {hasImage:Boolean(profile?.image_id),videos:videos.length,ready:Boolean(storage),
+  const [added]=await db.query(`select j.id,j.finished_at,(select count(*)::int from reviews r where r.job_id=j.id) as count from jobs j where j.project_id=$1 and j.generation=$2 and j.mode='import' order by j.created_at desc limit 1`,[pid,project.generation]);
+  return {reviews:{count:added?.count||0,reading:Boolean(added&&!added.finished_at)},hasImage:Boolean(profile?.image_id),videos:videos.length,ready:Boolean(storage),
    set:set&&{id:set.id,name:set.name,facts:set.facts,useImage:Boolean(set.image_id),scripts},clips,
    renders:renders.map(({media_keys,...r})=>({...r,revoked:media_keys.some((k:string)=>!granted.has(k))}))};
  }
  app.get('/projects/:id/ads',async req=>view(user(req),param(req)));
  app.post('/projects/:id/ads',async req=>{
   const owner=user(req),pid=param(req),project=await store.project(owner,pid);const profile=await store.currentProfile(owner,pid);
-  // Searches here are for videos. What buyers say comes from the RevuPulse file, which arrives as an import.
+  // Searches here are for videos. What buyers say comes from the RevuPulse file, which arrives as an import, or from the same reader on this page.
   const [job]=await db.query(`select id from jobs j where project_id=$1 and generation=$2 and mode='import' and exists(select 1 from angles a where a.job_id=j.id) order by created_at desc limit 1`,[pid,project.generation]);
   const angles=job?(await db.query('select payload from angles where job_id=$1 order by position',[job.id])).map(a=>a.payload):[];
   const complaints=new Map((job?await db.query(`select theme,evidence from review_insights where job_id=$1 and kind='pain'`,[job.id]):[]).map(r=>[r.theme,r.evidence]));
@@ -55,7 +56,7 @@ export function adRoutes(app:FastifyInstance,{store,auth,storage,wake}:AdOptions
   const full=(list:any[]=[])=>[...new Map(list.map(e=>[e.asin+e.reviewId,{...e,quote:((t:string)=>t.length>240?t.slice(0,237)+'…':t)(words.get(e.asin+e.reviewId)||e.quote)}])).values()];
   for(const a of angles)a.evidence=full(a.evidence);for(const [k,v]of complaints)complaints.set(k,full(v));
   const previous=await latest(owner,project);const scripts=profile?writeScripts(profile.profile,angles,previous?.name,complaints):[];
-  if(!scripts.length)throw new ApiError(409,'السكريبتات بتتكتب من كلام المشترين، ولسه مفيش ريفيوهات كفاية. نزّل «ملف السكريبت» من RevuPulse واستورده هنا.','NO_ANGLES');
+  if(!scripts.length)throw new ApiError(409,'السكريبتات بتتكتب من كلام المشترين، ولسه مفيش ريفيوهات كفاية فيها مشكلة أو ميزة واضحة. ضيف ريفيوهات أكتر.','NO_ANGLES');
   await db.query('insert into ad_sets(id,user_id,project_id,job_id,generation,name,facts,image_id,scripts) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',[randomUUID(),owner,pid,job.id,project.generation,previous?.name||profile!.profile.name||profile!.profile.searchQuery,JSON.stringify(previous?.facts||[]),previous?.image_id||null,JSON.stringify(scripts)]);
   return view(owner,pid);
  });

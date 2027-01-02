@@ -15,7 +15,8 @@ export function ProjectPage({client,id,tab,status}:{client:Client;id:string;tab:
  useEffect(()=>{void load();},[load]);
  if(!data)return error?<Notice kind="error">{error}</Notice>:<Loading/>;
  const {project,profile}=data;const jobs=data.jobs as Job[];const current=jobs.filter(j=>j.generation===project.generation),old=jobs.filter(j=>j.generation!==project.generation);
- const shown=jobs.find(j=>j.id===jobId)||current[0];
+ const shown=jobs.find(j=>j.id===jobId)||current.find(j=>j.source!=='revupulse');
+ // Reviews added on the ads page have no media, so they never stand in front of a search here.
  if(editing)return <><button className={secondary} onClick={()=>setEditing(false)}>رجوع بدون تغيير</button><ResearchForm client={client} status={status} projectId={id} initial={profile&&{...profile.input,searchQuery:profile.profile.searchQuery,imageId:profile.image_id}}/></>;
  return <div className="space-y-5">
   <section className="flex gap-3 items-start">
